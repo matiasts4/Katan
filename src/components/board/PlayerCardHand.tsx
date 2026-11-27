@@ -1,18 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Award,
-  BrickWall,
-  Flower2,
-  Mountain,
-  Route,
-  Shield,
-  Sparkles,
-  Swords,
-  Trees,
-  Wheat,
-} from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +14,6 @@ import {
   ALL_RESOURCES,
   BUILD_COSTS,
   DevCardInstance,
-  DevCardType,
   GameState,
   PlayerState,
   Resource,
@@ -40,6 +28,11 @@ import {
   RESOURCE_SHORT_ES,
 } from "@/lib/gameLabels";
 import { cn } from "@/lib/utils";
+import {
+  DevCardArtwork,
+  ResourceArtwork,
+  ResourceMicroEmblem,
+} from "./ResourceCardArt";
 import {
   computeHandFanLayout,
   expandResourceHandToCards,
@@ -69,83 +62,47 @@ const CARD_ART: Record<
   {
     surface: string;
     rim: string;
-    emblem: string;
+    frameTint: string;
     footerBg: string;
     footerText: string;
   }
 > = {
   wood: {
-    surface: "from-[#2D7543] via-[#205832] to-[#153C22]",
-    rim: "border-[#9CD1AD]",
-    emblem: "bg-[#E8F6EC] text-[#174626]",
-    footerBg: "bg-[#FAF2E1]",
-    footerText: "text-[#194A29]",
+    surface: "from-[#2D7543] via-[#205832] to-[#143920]",
+    rim: "border-[#A7DCBA]",
+    frameTint: "border-[#D7F2DF]/55",
+    footerBg: "bg-gradient-to-b from-[#FFFDF7] to-[#F3E2BE]",
+    footerText: "text-[#174626]",
   },
   brick: {
     surface: "from-[#C85936] via-[#9E3D22] to-[#742814]",
-    rim: "border-[#E9AE9A]",
-    emblem: "bg-[#FCEBE6] text-[#802B14]",
-    footerBg: "bg-[#FAF2E1]",
+    rim: "border-[#F0B49F]",
+    frameTint: "border-[#FCE0D6]/55",
+    footerBg: "bg-gradient-to-b from-[#FFFDF7] to-[#F3E2BE]",
     footerText: "text-[#7A2A14]",
   },
   wheat: {
     surface: "from-[#EBBA3F] via-[#CA901C] to-[#98670E]",
-    rim: "border-[#F7DB88]",
-    emblem: "bg-[#FFF7DC] text-[#7D5308]",
-    footerBg: "bg-[#FAF2E1]",
+    rim: "border-[#F9E19B]",
+    frameTint: "border-[#FFF5CC]/60",
+    footerBg: "bg-gradient-to-b from-[#FFFDF7] to-[#F3E2BE]",
     footerText: "text-[#6D4708]",
   },
   sheep: {
     surface: "from-[#87C148] via-[#669B30] to-[#47721E]",
-    rim: "border-[#C4E49F]",
-    emblem: "bg-[#F2FAE8] text-[#3B6215]",
-    footerBg: "bg-[#FAF2E1]",
+    rim: "border-[#C9E8A7]",
+    frameTint: "border-[#ECFAE0]/55",
+    footerBg: "bg-gradient-to-b from-[#FFFDF7] to-[#F3E2BE]",
     footerText: "text-[#385E14]",
   },
   ore: {
-    surface: "from-[#7B8494] via-[#596170] to-[#3B424E]",
-    rim: "border-[#BFC6D4]",
-    emblem: "bg-[#EEF1F6] text-[#2F3643]",
-    footerBg: "bg-[#FAF2E1]",
-    footerText: "text-[#2D3542]",
+    surface: "from-[#737F94] via-[#515A6B] to-[#343B48]",
+    rim: "border-[#CBD5E1]",
+    frameTint: "border-[#E2E8F0]/55",
+    footerBg: "bg-gradient-to-b from-[#FFFDF7] to-[#F3E2BE]",
+    footerText: "text-[#1E293B]",
   },
 };
-
-function ResourceCardIcon({
-  resource,
-  className = "h-5 w-5",
-}: {
-  resource: Resource;
-  className?: string;
-}) {
-  switch (resource) {
-    case "wood":
-      return <Trees className={className} />;
-    case "brick":
-      return <BrickWall className={className} />;
-    case "wheat":
-      return <Wheat className={className} />;
-    case "sheep":
-      return <Flower2 className={className} />;
-    case "ore":
-      return <Mountain className={className} />;
-  }
-}
-
-function DevCardGlyph({ type }: { type: DevCardType }) {
-  switch (type) {
-    case "knight":
-      return <Swords className="h-4 w-4 text-[#FCD34D]" />;
-    case "road_building":
-      return <Route className="h-4 w-4 text-[#7DD3FC]" />;
-    case "year_of_plenty":
-      return <Sparkles className="h-4 w-4 text-[#FDE047]" />;
-    case "monopoly":
-      return <Shield className="h-4 w-4 text-[#FCA5A5]" />;
-    case "victory_point":
-      return <Award className="h-4 w-4 text-[#86EFAC]" />;
-  }
-}
 
 export function PlayerCardHand({
   player,
@@ -371,7 +328,7 @@ export function PlayerCardHand({
         {/* Physical Hand Fan */}
         <div
           data-testid="player-card-hand"
-          className="flex min-h-[104px] items-end justify-center sm:min-h-[116px]"
+          className="flex min-h-[114px] items-end justify-center sm:min-h-[128px]"
         >
           {combinedKeys.length === 0 ? (
             <div className="pointer-events-auto mb-1 rounded-full border border-[#7B5A3C] bg-[#24160D]/85 px-4 py-1.5 text-center text-[11px] font-medium text-[#EAD6B3] shadow-lg backdrop-blur-sm">
@@ -403,10 +360,10 @@ export function PlayerCardHand({
                       transformOrigin: "bottom center",
                     }}
                     className={cn(
-                      "pointer-events-auto relative h-[98px] w-[68px] shrink-0 cursor-pointer select-none rounded-xl border-2 border-[#FAF2E1] bg-gradient-to-b p-1 shadow-[0_8px_20px_rgba(8,4,1,0.55)] transition-all duration-200 ease-out sm:h-[112px] sm:w-[78px]",
+                      "pointer-events-auto relative h-[108px] w-[76px] shrink-0 cursor-pointer select-none rounded-xl border-2 border-[#FAF2E1] bg-gradient-to-b p-1 shadow-[0_8px_20px_rgba(8,4,1,0.58)] transition-all duration-200 ease-out sm:h-[122px] sm:w-[86px]",
                       art.surface,
                       hovered &&
-                        "shadow-[0_20px_38px_rgba(8,4,1,0.75)] ring-2 ring-[#FCD34D]",
+                        "shadow-[0_20px_38px_rgba(8,4,1,0.78)] ring-2 ring-[#FCD34D]",
                       isFresh && "animate-hand-card-enter"
                     )}
                   >
@@ -416,31 +373,33 @@ export function PlayerCardHand({
                         art.rim
                       )}
                     >
-                      <div className="flex w-full items-center justify-between px-1.5 pt-1 text-[#FAF2E1]/90">
-                        <ResourceCardIcon
+                      <div className="flex w-full items-center justify-between px-1.5 py-0.5 text-[#FAF2E1]">
+                        <ResourceMicroEmblem
                           resource={item.resource}
-                          className="h-3 w-3"
+                          className="h-3.5 w-3.5 drop-shadow-xs"
                         />
-                        <span className="text-[9px] font-extrabold opacity-80">
+                        <span className="text-[8.5px] font-extrabold tracking-wide opacity-90">
                           {RESOURCE_SHORT_ES[item.resource].toUpperCase()}
                         </span>
                       </div>
 
+                      {/* Illustrated Artwork Window */}
                       <div
                         className={cn(
-                          "flex h-9 w-9 items-center justify-center rounded-full border border-white/70 shadow-sm sm:h-10 sm:w-10",
-                          art.emblem
+                          "relative mx-1 mb-1 flex w-[calc(100%-8px)] flex-1 items-center justify-center overflow-hidden rounded-md border shadow-inner",
+                          art.frameTint
                         )}
                       >
-                        <ResourceCardIcon
+                        <ResourceArtwork
                           resource={item.resource}
-                          className="h-5 w-5"
+                          className="h-full w-full object-cover"
                         />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/18 via-transparent to-black/20" />
                       </div>
 
                       <div
                         className={cn(
-                          "w-full py-0.5 text-center text-[10px] font-extrabold tracking-tight",
+                          "w-full border-t border-[#D6BA8C] py-0.5 text-center text-[10px] font-extrabold tracking-tight shadow-inner",
                           art.footerBg,
                           art.footerText
                         )}
@@ -488,16 +447,16 @@ export function PlayerCardHand({
                           transformOrigin: "bottom center",
                         }}
                         className={cn(
-                          "pointer-events-auto relative h-[98px] w-[72px] shrink-0 cursor-pointer select-none rounded-xl border-2 border-[#E5B85B] bg-gradient-to-b from-[#23395D] via-[#182742] to-[#101A2E] p-1 text-[#FAF2E1] shadow-[0_8px_20px_rgba(8,4,1,0.55)] transition-all duration-200 ease-out sm:h-[112px] sm:w-[82px]",
+                          "pointer-events-auto relative h-[108px] w-[80px] shrink-0 cursor-pointer select-none rounded-xl border-2 border-[#E5B85B] bg-gradient-to-b from-[#23395D] via-[#182742] to-[#101A2E] p-1 text-[#FAF2E1] shadow-[0_8px_20px_rgba(8,4,1,0.58)] transition-all duration-200 ease-out sm:h-[122px] sm:w-[90px]",
                           hovered &&
-                            "shadow-[0_20px_38px_rgba(8,4,1,0.75)] ring-2 ring-[#FCD34D]",
+                            "shadow-[0_20px_38px_rgba(8,4,1,0.78)] ring-2 ring-[#FCD34D]",
                           isFresh && "animate-hand-card-enter"
                         )}
                       >
-                        <div className="flex h-full w-full flex-col items-center justify-between rounded-lg border border-[#E5B85B]/45 px-1.5 py-1.5 text-center">
-                          <div className="flex w-full items-center justify-between">
-                            <DevCardGlyph type={card.type} />
-                            <span className="text-[9px] font-bold text-[#FDE68A]">
+                        <div className="flex h-full w-full flex-col items-center justify-between overflow-hidden rounded-lg border border-[#E5B85B]/45 px-1 py-1 text-center">
+                          <div className="flex w-full items-center justify-between px-0.5 text-[8.5px] font-bold text-[#FDE68A]">
+                            <span>{DEV_CARD_LABELS_ES[card.type]}</span>
+                            <span>
                               {isVp
                                 ? "+1 PV"
                                 : sameTurn
@@ -505,8 +464,11 @@ export function PlayerCardHand({
                                 : "Lista"}
                             </span>
                           </div>
-                          <div className="text-[10px] font-extrabold leading-tight text-[#FFF8EA]">
-                            {DEV_CARD_LABELS_ES[card.type]}
+                          <div className="relative flex w-full flex-1 items-center justify-center overflow-hidden rounded border border-[#E5B85B]/35 bg-[#101C33]">
+                            <DevCardArtwork
+                              type={card.type}
+                              className="h-full w-full"
+                            />
                           </div>
                           {!isVp ? (
                             <Button
@@ -529,12 +491,12 @@ export function PlayerCardHand({
                                   onPlayDevCard(card);
                                 }
                               }}
-                              className="h-5 w-full px-1 text-[9px]"
+                              className="mt-1 h-5 w-full px-1 text-[9px]"
                             >
                               Jugar
                             </Button>
                           ) : (
-                            <Badge variant="gold" className="px-1.5 py-0 text-[9px]">
+                            <Badge variant="gold" className="mt-1 px-1.5 py-0 text-[9px]">
                               Secreta
                             </Badge>
                           )}

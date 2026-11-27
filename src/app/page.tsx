@@ -51,6 +51,10 @@ import {
   totalResources,
 } from "@/game/types";
 import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
+import {
+  countBuildableOptions,
+  evaluateBuildOptions,
+} from "@/lib/buildAvailability";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
 import { cn } from "@/lib/utils";
@@ -343,6 +347,29 @@ export default function HomePage() {
     gameState?.phase === "playing" &&
     gameState?.turnPhase === "main" &&
     gameState?.subPhase === "none";
+
+  const humanValidPlacements = useMemo(() => {
+    if (!gameState || !humanPlayer) {
+      return { vertices: [], edges: [], cityVertices: [] };
+    }
+    return getValidPlacements(gameState, humanPlayer.id);
+  }, [gameState, humanPlayer]);
+
+  const buildableCount = useMemo(() => {
+    if (!gameState || !humanPlayer) return 0;
+    return countBuildableOptions(
+      evaluateBuildOptions({
+        player: humanPlayer,
+        isHumanTurn,
+        canMainAct,
+        turnPhase: gameState.turnPhase,
+        devDeckCount: gameState.devCardDeck.length,
+        validRoadSpots: humanValidPlacements.edges.length,
+        validSettlementSpots: humanValidPlacements.vertices.length,
+        validCitySpots: humanValidPlacements.cityVertices.length,
+      })
+    );
+  }, [gameState, humanPlayer, isHumanTurn, canMainAct, humanValidPlacements]);
 
   const statusText = useMemo(() => {
     if (!gameState || !currentPlayer) return "";
@@ -875,13 +902,28 @@ export default function HomePage() {
               setActivePanel((p) => (p === "build" ? null : "build"))
             }
             className={cn(
-              "flex w-[62px] flex-col items-center justify-center gap-1 rounded-2xl border-2 py-2.5 text-[#FAF2E1] shadow-[0_10px_24px_rgba(8,4,1,0.5)] backdrop-blur-sm transition",
+              "relative flex w-[62px] flex-col items-center justify-center gap-1 rounded-2xl border-2 py-2.5 text-[#FAF2E1] shadow-[0_10px_24px_rgba(8,4,1,0.5)] backdrop-blur-sm transition",
               activePanel === "build" || buildMode !== null
                 ? "border-[#F5C156] bg-[#3A2213]/95 text-[#FCD34D]"
+                : buildableCount > 0
+                ? "border-[#DDA842] bg-[#2D1B0F]/95 text-[#FFF2CE] hover:bg-[#3A2213]"
                 : "border-[#7D5A36]/85 bg-[#24160D]/90 hover:bg-[#342013]"
             )}
           >
-            <Hammer className="h-5 w-5" />
+            {buildableCount > 0 && (
+              <span
+                data-testid="buildable-count-badge"
+                className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full border border-[#FFF8E6] bg-gradient-to-b from-[#FDE68A] to-[#D97706] px-1 text-[10px] font-extrabold text-[#1E120A] shadow-md"
+              >
+                {buildableCount}
+              </span>
+            )}
+            <Hammer
+              className={cn(
+                "h-5 w-5",
+                buildableCount > 0 && "text-[#FCD34D]"
+              )}
+            />
             <span className="text-[10px] font-bold leading-none">Construir</span>
           </button>
 
@@ -940,8 +982,13 @@ export default function HomePage() {
         {activePanel === "build" && humanPlayer && (
           <BuildCardDeck
             player={humanPlayer}
+            isHumanTurn={isHumanTurn}
             canMainAct={canMainAct}
+            turnPhase={gameState.turnPhase}
             devDeckCount={gameState.devCardDeck.length}
+            validRoadSpots={humanValidPlacements.edges.length}
+            validSettlementSpots={humanValidPlacements.vertices.length}
+            validCitySpots={humanValidPlacements.cityVertices.length}
             buildMode={buildMode}
             onSelectBuildMode={(mode) => {
               setBuildMode((m) => (m === mode ? null : mode));
