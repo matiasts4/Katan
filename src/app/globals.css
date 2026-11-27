@@ -45,3 +45,106 @@ body {
 .wallet-adapter-button-trigger:hover {
   filter: brightness(1.07) !important;
 }
+
+@keyframes katan-card-gain {
+  0% {
+    transform: translateY(0) scale(1) rotateY(0deg);
+    box-shadow: 0 4px 0 rgba(62, 39, 20, 0.25);
+  }
+  30% {
+    transform: translateY(-12px) scale(1.08) rotateY(14deg);
+    box-shadow: 0 14px 24px rgba(201, 122, 22, 0.45);
+  }
+  65% {
+    transform: translateY(-5px) scale(1.04) rotateY(-6deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotateY(0deg);
+    box-shadow: 0 4px 0 rgba(62, 39, 20, 0.25);
+  }
+}
+
+@keyframes katan-card-spend {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(4px) scale(0.94);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes katan-float-delta {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1.08);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -18px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(0.92);
+  }
+}
+
+@keyframes katan-card-deal {
+  0% {
+    opacity: 0;
+    transform: perspective(600px) rotateY(-90deg) translateY(-10px) scale(0.88);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(600px) rotateY(12deg) translateY(-2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(600px) rotateY(0deg) translateY(0) scale(1);
+  }
+}
+
+@keyframes katan-dice-roll-ui {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  20% {
+    transform: translateY(-4px) rotate(-6deg);
+  }
+  40% {
+    transform: translateY(1px) rotate(6deg);
+  }
+  60% {
+    transform: translateY(-3px) rotate(-4deg);
+  }
+  80% {
+    transform: translateY(1px) rotate(3deg);
+  }
+}
+
+.animate-card-gain {
+  animation: katan-card-gain 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-card-spend {
+  animation: katan-card-spend 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-float-delta {
+  animation: katan-float-delta 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-card-deal {
+  animation: katan-card-deal 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-dice-roll-ui {
+  animation: katan-dice-roll-ui 420ms ease-in-out infinite;
+}

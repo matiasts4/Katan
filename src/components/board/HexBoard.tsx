@@ -1,8 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import React, { useMemo, useState } from "react";
-import { Box, Compass, Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Box,
+  Compass,
+  Eye,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GameState, PIP_COUNT, TerrainType } from "@/game/types";
@@ -26,6 +35,8 @@ interface HexBoardProps {
   interactionMode: "settlement" | "road" | "city" | "robber" | null;
   validVertices: string[];
   validEdges: string[];
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
   onVertexClick: (vertexId: string) => void;
   onEdgeClick: (edgeId: string) => void;
   onHexClick: (hexId: string) => void;
@@ -112,8 +123,8 @@ function DieFaceMiniSvg({
 
   return (
     <svg
-      width="32"
-      height="32"
+      width="30"
+      height="30"
       viewBox="0 0 32 32"
       aria-label={`Dado ${safeVal}`}
       className="shrink-0 drop-shadow-sm"
@@ -193,7 +204,6 @@ function HexBoard2DFallback({
       role="img"
       aria-label="Tablero hexagonal de Katan"
     >
-      {/* Hex Tiles */}
       {Object.values(state.board.hexes).map((hex) => {
         const style = TERRAIN_STYLES_2D[hex.terrain];
         const isHot = hex.numberToken === 6 || hex.numberToken === 8;
@@ -213,7 +223,7 @@ function HexBoard2DFallback({
               points={getHexPolygonPoints(hex.cx, hex.cy, hexRadius - 1)}
               fill={style.fill}
               stroke={robberSelectable ? "#EF4444" : style.stroke}
-              strokeWidth={robberSelectable ? 4.5 : 4.5}
+              strokeWidth={4.5}
               strokeLinejoin="round"
             />
 
@@ -288,7 +298,6 @@ function HexBoard2DFallback({
         );
       })}
 
-      {/* Edges (Roads) */}
       {Object.values(state.board.edges).map((edge) => {
         const vA = state.board.vertices[edge.vertexIds[0]];
         const vB = state.board.vertices[edge.vertexIds[1]];
@@ -332,7 +341,6 @@ function HexBoard2DFallback({
         );
       })}
 
-      {/* Coastal Ports */}
       {state.board.ports.map((port) => (
         <g
           key={port.id}
@@ -362,7 +370,6 @@ function HexBoard2DFallback({
         </g>
       ))}
 
-      {/* Vertices (Settlements & Cities) */}
       {Object.values(state.board.vertices).map((vertex) => {
         const isValidBuild =
           (interactionMode === "settlement" || interactionMode === "city") &&
@@ -435,6 +442,8 @@ export function HexBoard({
   interactionMode,
   validVertices,
   validEdges,
+  isExpanded = false,
+  onToggleExpand,
   onVertexClick,
   onEdgeClick,
   onHexClick,
@@ -443,6 +452,9 @@ export function HexBoard({
   const [cameraView, setCameraView] = useState<CameraPreset>("tabletop");
   const [resetToken, setResetToken] = useState(0);
   const [zoom2D, setZoom2D] = useState(1);
+  const [isDiceAnimating, setIsDiceAnimating] = useState(false);
+
+  const prevRollSeqRef = useRef<number>(0);
 
   const playerColorMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -463,6 +475,16 @@ export function HexBoard({
     }
     return 0;
   }, [state.moveLog]);
+
+  useEffect(() => {
+    if (rollSeq > 0 && rollSeq !== prevRollSeqRef.current) {
+      prevRollSeqRef.current = rollSeq;
+      setIsDiceAnimating(true);
+      const timer = setTimeout(() => setIsDiceAnimating(false), 1250);
+      return () => clearTimeout(timer);
+    }
+    prevRollSeqRef.current = rollSeq;
+  }, [rollSeq]);
 
   const diceSum = state.lastDice
     ? state.lastDice[0] + state.lastDice[1]
@@ -519,7 +541,7 @@ export function HexBoard({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {viewMode === "3d" ? (
             <>
               <Button
@@ -595,11 +617,41 @@ export function HexBoard({
             <Box className="h-3.5 w-3.5" />
             {viewMode === "3d" ? "Vista 2D" : "Vista 3D"}
           </Button>
+
+          {onToggleExpand && (
+            <Button
+              type="button"
+              size="sm"
+              variant={isExpanded ? "gold" : "wood"}
+              onClick={onToggleExpand}
+              className="h-7 px-2.5 text-[11px]"
+            >
+              {isExpanded ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  Contraer
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  Expandir
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Main Board Stage fitted cleanly above the fold on wide desktop */}
-      <div className="relative h-[380px] w-full sm:h-[450px] lg:h-[calc(100vh-265px)] lg:min-h-[410px] lg:max-h-[580px]">
+      {/* Main Board Stage */}
+      <div
+        data-testid="board-stage"
+        className={cn(
+          "relative w-full transition-[height] duration-300",
+          isExpanded
+            ? "h-[calc(100vh-225px)] min-h-[470px]"
+            : "h-[380px] sm:h-[450px] lg:h-[calc(100vh-265px)] lg:min-h-[410px] lg:max-h-[580px]"
+        )}
+      >
         {viewMode === "3d" ? (
           <WebGLErrorBoundary fallback={fallback2D}>
             <Board3DSceneDynamic
@@ -623,13 +675,16 @@ export function HexBoard({
         {state.lastDice && diceSum !== null && (
           <div
             data-testid="dice-hud-badge"
-            className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-xl border-2 border-[#D2B68A] bg-[#FAF2E1]/95 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+            className={cn(
+              "pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-xl border-2 border-[#D2B68A] bg-[#FAF2E1]/95 px-3 py-1.5 shadow-lg backdrop-blur-sm",
+              isDiceAnimating && "animate-dice-roll-ui border-[#F59E0B]"
+            )}
           >
             <DieFaceMiniSvg value={state.lastDice[0]} variant="ivory" />
             <DieFaceMiniSvg value={state.lastDice[1]} variant="amber" />
             <div className="pl-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#7A5D44]">
-                Resultado
+                {isDiceAnimating ? "Rodando..." : "Resultado"}
               </div>
               <div
                 className={cn(

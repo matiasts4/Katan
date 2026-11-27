@@ -5,8 +5,10 @@ import {
   DIE_FACE_NORMALS,
   computeEdgeRoadTransform,
   computePort3DTransform,
+  getDiceLandingSpots,
   getDieFaceEuler,
   getTilePropPositions,
+  sampleDiceRollPhase,
   toWorldXZ,
 } from "../board3dGeometry";
 
@@ -117,5 +119,48 @@ describe("board3dGeometry", () => {
       expect(normal.y).toBeCloseTo(1, 5);
       expect(normal.z).toBeCloseTo(0, 5);
     }
+  });
+
+  it("places both dice cleanly on the board surface without overlap or center-desert collision", () => {
+    for (const mode of ["quick", "classic"] as const) {
+      const maxRadius = mode === "quick" ? 1.45 : 2.2;
+      const seen = new Set<string>();
+
+      for (const seq of [1, 2, 3, 4]) {
+        const spots = getDiceLandingSpots(seq, mode);
+        const sep = Math.hypot(
+          spots.die1[0] - spots.die2[0],
+          spots.die1[1] - spots.die2[1]
+        );
+        expect(sep).toBeGreaterThanOrEqual(0.45);
+
+        for (const [dx, dz] of [spots.die1, spots.die2]) {
+          const r = Math.hypot(dx, dz);
+          expect(r).toBeGreaterThanOrEqual(0.45);
+          expect(r).toBeLessThanOrEqual(maxRadius);
+        }
+
+        seen.add(`${spots.die1[0].toFixed(2)},${spots.die1[1].toFixed(2)}`);
+      }
+
+      expect(seen.size).toBeGreaterThan(2);
+    }
+  });
+
+  it("models 3-phase pickup -> mid-air shake -> throw-bounce choreography smoothly", () => {
+    const start = sampleDiceRollPhase(0);
+    expect(start.liftHeight).toBeCloseTo(0, 5);
+    expect(start.blendToTarget).toBeCloseTo(0, 5);
+    expect(start.isShaking).toBe(false);
+
+    const shake = sampleDiceRollPhase(0.38);
+    expect(shake.liftHeight).toBeGreaterThan(1.7);
+    expect(shake.isShaking).toBe(true);
+
+    const end = sampleDiceRollPhase(1);
+    expect(end.liftHeight).toBeCloseTo(0, 5);
+    expect(end.blendToTarget).toBeCloseTo(1, 5);
+    expect(end.spinRemain).toBeCloseTo(0, 5);
+    expect(end.isShaking).toBe(false);
   });
 });

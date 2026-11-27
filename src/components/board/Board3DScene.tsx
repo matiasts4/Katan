@@ -15,11 +15,14 @@ import {
 } from "@/game/types";
 import {
   DIE_BOX_FACES,
+  DiceLandingSpots,
   DieFaceValue,
   computeEdgeRoadTransform,
   computePort3DTransform,
+  getDiceLandingSpots,
   getDieFaceEuler,
   getTilePropPositions,
+  sampleDiceRollPhase,
   toWorldXZ,
 } from "./board3dGeometry";
 import {
@@ -116,6 +119,10 @@ function setPointerCursor(active: boolean) {
   }
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 function CameraController({
   mode,
   cameraView,
@@ -133,15 +140,15 @@ function CameraController({
     const pos: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 10.6, 1.25]
-          : [0, 7.2, 0.9]
+          ? [0, 10.2, 1.2]
+          : [0, 6.9, 0.85]
         : isClassic
-        ? [0.45, 6.7, 7.8]
-        : [0.35, 4.55, 5.4];
+        ? [0, 6.3, 7.2]
+        : [0, 4.35, 4.95];
 
     camera.position.set(pos[0], pos[1], pos[2]);
     if (controlsRef.current) {
-      controlsRef.current.target.set(0.2, -0.02, 0.28);
+      controlsRef.current.target.set(0, 0, 0.1);
       controlsRef.current.update();
     }
   }, [camera, mode, cameraView, resetToken]);
@@ -152,8 +159,8 @@ function CameraController({
       makeDefault
       enableDamping
       dampingFactor={0.08}
-      minDistance={3.0}
-      maxDistance={15.0}
+      minDistance={2.8}
+      maxDistance={14.5}
       minPolarAngle={0.14}
       maxPolarAngle={Math.PI / 2.22}
     />
@@ -165,9 +172,11 @@ function toDieFace(n: number | undefined): DieFaceValue {
   return 1;
 }
 
+const noopRaycast = () => null;
+
 /**
- * Carved mahogany & green-felt dice tray on the front-right harbor bay with two
- * physics-animated wooden dice that drop, tumble, bounce, and settle on exact faces.
+ * Tabletop-sized wooden dice that scoop up from their previous spots on the hex board,
+ * shake together mid-air, and tumble down onto fresh landing spots with exact result faces.
  */
 function AnimatedDice3D({
   dice,
@@ -182,21 +191,28 @@ function AnimatedDice3D({
   const die2YawRef = useRef<THREE.Group>(null);
   const die1MeshRef = useRef<THREE.Mesh>(null);
   const die2MeshRef = useRef<THREE.Mesh>(null);
-  const impactRingRef = useRef<THREE.Mesh>(null);
+  const ring1Ref = useRef<THREE.Mesh>(null);
+  const ring2Ref = useRef<THREE.Mesh>(null);
+
+  const lastSeqRef = useRef<number>(0);
+  const prevSpotsRef = useRef<DiceLandingSpots>(
+    getDiceLandingSpots(Math.max(1, rollSeq), mode)
+  );
+  const targetSpotsRef = useRef<DiceLandingSpots>(
+    getDiceLandingSpots(Math.max(1, rollSeq), mode)
+  );
 
   const animRef = useRef({
     active: false,
-    elapsed: 1,
-    duration: 0.92,
+    elapsed: 1.35,
+    duration: 1.35,
   });
 
-  const dieSize = mode === "quick" ? 0.44 : 0.56;
-  const trayCenter: [number, number, number] =
-    mode === "quick" ? [2.85, 0.01, 1.6] : [4.6, 0.01, 2.55];
-  const restHeight = dieSize / 2 + 0.04;
+  const dieSize = mode === "quick" ? 0.24 : 0.27;
+  const restHeight = 0.095 + dieSize / 2;
 
-  const face1 = toDieFace(dice?.[0] ?? 5);
-  const face2 = toDieFace(dice?.[1] ?? 2);
+  const face1 = toDieFace(dice?.[0]);
+  const face2 = toDieFace(dice?.[1]);
 
   const ivoryMaterials = useMemo(
     () =>
@@ -231,18 +247,34 @@ function AnimatedDice3D({
     };
   }, [ivoryMaterials, amberMaterials]);
 
-  // Trigger a fresh animated drop whenever rollSeq increments
   useEffect(() => {
-    if (rollSeq > 0 && dice !== null) {
-      animRef.current.active = true;
-      animRef.current.elapsed = 0;
-    } else {
+    if (rollSeq <= 0 || dice === null) {
       animRef.current.active = false;
       animRef.current.elapsed = animRef.current.duration;
+      lastSeqRef.current = rollSeq;
+      return;
     }
-  }, [rollSeq, dice]);
+
+    if (rollSeq !== lastSeqRef.current) {
+      const nextSpots = getDiceLandingSpots(rollSeq, mode);
+      prevSpotsRef.current =
+        lastSeqRef.current === 0
+          ? {
+              die1: [-0.25, 0.35],
+              die2: [0.25, 0.35],
+              yaw1: 0,
+              yaw2: 0,
+            }
+          : targetSpotsRef.current;
+      targetSpotsRef.current = nextSpots;
+      lastSeqRef.current = rollSeq;
+      animRef.current.active = true;
+      animRef.current.elapsed = 0;
+    }
+  }, [rollSeq, dice, mode]);
 
   useFrame((_, delta) => {
+    if (dice === null) return;
     const dt = Math.min(delta, 0.05);
     if (animRef.current.active) {
       animRef.current.elapsed = Math.min(
@@ -255,116 +287,120 @@ function AnimatedDice3D({
     }
 
     const t = Math.min(1, animRef.current.elapsed / animRef.current.duration);
+    const phase = sampleDiceRollPhase(t);
+    const prev = prevSpotsRef.current;
+    const target = targetSpotsRef.current;
+
     const [rx1, ry1, rz1] = getDieFaceEuler(face1);
     const [rx2, ry2, rz2] = getDieFaceEuler(face2);
 
-    // 2-bounce damped vertical trajectory from height 3.1 down to restHeight
-    let bounceHeight = 0;
-    if (t < 0.48) {
-      const k = t / 0.48;
-      bounceHeight = (1 - k * k) * 2.85;
-    } else if (t < 0.76) {
-      const k = (t - 0.48) / 0.28;
-      bounceHeight = Math.sin(k * Math.PI) * 0.56;
-    } else if (t < 1) {
-      const k = (t - 0.76) / 0.24;
-      bounceHeight = Math.sin(k * Math.PI) * 0.16;
-    }
-
-    const easeOut = 1 - Math.pow(1 - t, 3);
-    const spinRemain = 1 - easeOut;
-    const spreadX = dieSize * 0.78;
-    const flightXOffset = (1 - easeOut) * 1.15;
-    const flightZOffset = (1 - easeOut) * -0.95;
+    const gatherYCenter = 0.22;
 
     if (die1YawRef.current && die1MeshRef.current) {
-      die1YawRef.current.position.set(
-        -spreadX - flightXOffset * 0.5,
-        restHeight + bounceHeight,
-        0.04 + flightZOffset
+      const baseX = lerp(prev.die1[0], target.die1[0], phase.blendToTarget);
+      const baseZ = lerp(prev.die1[1], target.die1[1], phase.blendToTarget);
+      const x = lerp(baseX, -0.2 + phase.shakeX, phase.gatherFactor);
+      const z = lerp(baseZ, gatherYCenter + phase.shakeZ, phase.gatherFactor);
+
+      die1YawRef.current.position.set(x, restHeight + phase.liftHeight, z);
+      die1YawRef.current.rotation.set(
+        0,
+        lerp(prev.yaw1, target.yaw1, phase.blendToTarget) +
+          phase.spinRemain * Math.PI * 2,
+        0
       );
-      die1YawRef.current.rotation.set(0, -0.2 + spinRemain * Math.PI * 2, 0);
       die1MeshRef.current.rotation.set(
-        rx1 + spinRemain * Math.PI * 6,
-        ry1 + spinRemain * Math.PI * 4,
-        rz1 + spinRemain * Math.PI * 2
+        rx1 + phase.spinRemain * Math.PI * 6,
+        ry1 + phase.spinRemain * Math.PI * 4,
+        rz1 + phase.spinRemain * Math.PI * 2
       );
     }
 
     if (die2YawRef.current && die2MeshRef.current) {
-      die2YawRef.current.position.set(
-        spreadX + flightXOffset * 0.4,
-        restHeight + bounceHeight * 1.05,
-        -0.06 + flightZOffset * 0.9
+      const baseX = lerp(prev.die2[0], target.die2[0], phase.blendToTarget);
+      const baseZ = lerp(prev.die2[1], target.die2[1], phase.blendToTarget);
+      const x = lerp(baseX, 0.2 - phase.shakeX, phase.gatherFactor);
+      const z = lerp(baseZ, gatherYCenter - phase.shakeZ, phase.gatherFactor);
+
+      die2YawRef.current.position.set(x, restHeight + phase.liftHeight * 1.03, z);
+      die2YawRef.current.rotation.set(
+        0,
+        lerp(prev.yaw2, target.yaw2, phase.blendToTarget) -
+          phase.spinRemain * Math.PI * 2,
+        0
       );
-      die2YawRef.current.rotation.set(0, 0.26 - spinRemain * Math.PI * 2, 0);
       die2MeshRef.current.rotation.set(
-        rx2 - spinRemain * Math.PI * 4,
-        ry2 + spinRemain * Math.PI * 6,
-        rz2 + spinRemain * Math.PI * 4
+        rx2 - phase.spinRemain * Math.PI * 4,
+        ry2 + phase.spinRemain * Math.PI * 6,
+        rz2 + phase.spinRemain * Math.PI * 4
       );
     }
 
-    if (impactRingRef.current) {
-      if (t >= 0.44 && t < 0.96) {
-        const ringProgress = (t - 0.44) / 0.52;
-        const s = 0.8 + ringProgress * 0.85;
-        impactRingRef.current.visible = true;
-        impactRingRef.current.scale.set(s, s, 1);
-        const mat = impactRingRef.current.material as THREE.MeshBasicMaterial;
-        mat.opacity = (1 - ringProgress) * 0.7;
+    const updateRipple = (
+      mesh: THREE.Mesh | null,
+      spot: [number, number]
+    ) => {
+      if (!mesh) return;
+      if (phase.impactPulse > 0) {
+        mesh.visible = true;
+        mesh.position.set(spot[0], 0.098, spot[1]);
+        const s = 0.7 + phase.impactPulse * 1.15;
+        mesh.scale.set(s, s, 1);
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = (1 - phase.impactPulse) * 0.72;
       } else {
-        impactRingRef.current.visible = false;
+        mesh.visible = false;
       }
-    }
+    };
+
+    updateRipple(ring1Ref.current, target.die1);
+    updateRipple(ring2Ref.current, target.die2);
   });
 
-  const trayWidth = dieSize * 3.35;
-  const trayDepth = dieSize * 2.15;
+  if (dice === null) {
+    return null;
+  }
 
   return (
-    <group position={trayCenter}>
-      {/* Carved mahogany wooden dice tray rim */}
-      <mesh position={[0, -0.02, 0]} castShadow receiveShadow>
-        <boxGeometry args={[trayWidth, 0.1, trayDepth]} />
-        <meshStandardMaterial color="#5C381F" roughness={0.62} />
-      </mesh>
-      {/* Green felt cushion pad */}
-      <mesh position={[0, 0.032, 0]} receiveShadow>
-        <boxGeometry args={[trayWidth - 0.14, 0.02, trayDepth - 0.14]} />
-        <meshStandardMaterial color="#205936" roughness={0.92} />
-      </mesh>
-
-      {/* Landing pulse ring */}
+    <group>
       <mesh
-        ref={impactRingRef}
-        position={[0, 0.048, 0]}
+        ref={ring1Ref}
         rotation={[-Math.PI / 2, 0, 0]}
         visible={false}
+        raycast={noopRaycast}
       >
-        <ringGeometry args={[dieSize * 1.05, dieSize * 1.24, 32]} />
+        <ringGeometry args={[dieSize * 0.68, dieSize * 0.94, 24]} />
         <meshBasicMaterial color="#FBBF24" transparent opacity={0} />
       </mesh>
+      <mesh
+        ref={ring2Ref}
+        rotation={[-Math.PI / 2, 0, 0]}
+        visible={false}
+        raycast={noopRaycast}
+      >
+        <ringGeometry args={[dieSize * 0.68, dieSize * 0.94, 24]} />
+        <meshBasicMaterial color="#F59E0B" transparent opacity={0} />
+      </mesh>
 
-      {/* Die 1 (Ivory wood) */}
       <group ref={die1YawRef}>
         <mesh
           ref={die1MeshRef}
           material={ivoryMaterials}
           castShadow
           receiveShadow
+          raycast={noopRaycast}
         >
           <boxGeometry args={[dieSize, dieSize, dieSize]} />
         </mesh>
       </group>
 
-      {/* Die 2 (Honey amber wood) */}
       <group ref={die2YawRef}>
         <mesh
           ref={die2MeshRef}
           material={amberMaterials}
           castShadow
           receiveShadow
+          raycast={noopRaycast}
         >
           <boxGeometry args={[dieSize, dieSize, dieSize]} />
         </mesh>
@@ -507,7 +543,6 @@ function HexTileMesh({
 
   return (
     <group position={[wx, 0, wz]}>
-      {/* Cream outer cardboard border */}
       <mesh position={[0, -0.02, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[0.985, 1.0, 0.16, 6]} />
         <meshStandardMaterial
@@ -516,7 +551,6 @@ function HexTileMesh({
         />
       </mesh>
 
-      {/* Painted terrain hex cap */}
       <mesh
         position={[0, 0.015, 0]}
         receiveShadow
@@ -878,7 +912,7 @@ function KatanSceneContent({
   const activeDiceSum = state.lastDice
     ? state.lastDice[0] + state.lastDice[1]
     : null;
-  const seaRadius = state.mode === "quick" ? 3.85 : 5.75;
+  const seaRadius = state.mode === "quick" ? 3.6 : 5.4;
   const hexSize = state.board.hexSize;
 
   return (
@@ -886,7 +920,6 @@ function KatanSceneContent({
       <color attach="background" args={["#1A100A"]} />
       <fog attach="fog" args={["#1A100A", 16, 28]} />
 
-      {/* Warm overhead tabletop lighting */}
       <hemisphereLight args={["#FFEED8", "#4D321E", 0.92]} />
       <directionalLight
         position={[4.8, 8.6, 5.4]}
@@ -937,7 +970,6 @@ function KatanSceneContent({
         <meshStandardMaterial map={waterTex} roughness={0.42} metalness={0.05} />
       </mesh>
 
-      {/* Hex tiles */}
       {Object.values(state.board.hexes).map((hex) => {
         const hasRobber = state.board.robberHexId === hex.id;
         return (
@@ -954,7 +986,6 @@ function KatanSceneContent({
         );
       })}
 
-      {/* Roads */}
       {Object.values(state.board.edges).map((edge) => (
         <EdgeRoad
           key={edge.id}
@@ -969,7 +1000,6 @@ function KatanSceneContent({
         />
       ))}
 
-      {/* Settlements, Cities & placement beacons */}
       {Object.values(state.board.vertices).map((vertex) => (
         <VertexPiece
           key={vertex.id}
@@ -989,7 +1019,6 @@ function KatanSceneContent({
         />
       ))}
 
-      {/* Coastal port docks */}
       {state.board.ports.map((port) => (
         <PortMarker
           key={port.id}
@@ -999,7 +1028,7 @@ function KatanSceneContent({
         />
       ))}
 
-      {/* Animated falling 3D dice on wooden dice tray */}
+      {/* Tabletop-proportioned 3D dice landing directly on board hexes */}
       <AnimatedDice3D dice={state.lastDice} rollSeq={rollSeq} mode={state.mode} />
 
       <CameraController
@@ -1016,7 +1045,7 @@ export function Board3DScene(props: Board3DSceneProps) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 40, near: 0.1, far: 65, position: [0.35, 4.55, 5.4] }}
+      camera={{ fov: 40, near: 0.1, far: 65, position: [0, 4.35, 4.95] }}
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,

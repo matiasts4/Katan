@@ -1,4 +1,4 @@
-import { HEX_SIZE, PortNode, VertexNode } from "@/game/types";
+import { GameMode, HEX_SIZE, PortNode, VertexNode } from "@/game/types";
 
 export const DEFAULT_HEX_SIZE = HEX_SIZE;
 
@@ -30,6 +30,24 @@ export interface TilePropOffset {
 }
 
 export type DieFaceValue = 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface DiceLandingSpots {
+  die1: [number, number];
+  die2: [number, number];
+  yaw1: number;
+  yaw2: number;
+}
+
+export interface DiceRollPhaseSample {
+  liftHeight: number;
+  blendToTarget: number;
+  gatherFactor: number;
+  isShaking: boolean;
+  shakeX: number;
+  shakeZ: number;
+  spinRemain: number;
+  impactPulse: number;
+}
 
 /**
  * BoxGeometry material group order in Three.js is:
@@ -68,6 +86,126 @@ export function getDieFaceEuler(
     case 5:
       return [Math.PI / 2, 0, 0];
   }
+}
+
+/**
+ * Generates deterministic non-overlapping `[x, z]` landing spots directly on the hex
+ * board surface (`r` ring clear of central robber and outer water).
+ */
+export function getDiceLandingSpots(
+  rollSeq: number,
+  mode: GameMode
+): DiceLandingSpots {
+  let seed = ((rollSeq * 2654435761) ^ (mode === "classic" ? 0x517cc1 : 0x1b873f)) >>> 0;
+  const rand = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // Sweep around board perimeter ring between inner tile and ring centers
+  const angle = ((rollSeq * 2.399963) % (Math.PI * 2)) + (rand() - 0.5) * 0.45;
+  const ringRadius = mode === "quick" ? 1.02 : 1.48;
+  const cx = Math.cos(angle) * ringRadius;
+  const cz = Math.sin(angle) * ringRadius;
+
+  // Tangent perpendicular axis guarantees non-overlapping separation >= 0.45
+  const tx = -Math.sin(angle);
+  const tz = Math.cos(angle);
+  const nx = Math.cos(angle);
+  const nz = Math.sin(angle);
+
+  const halfSep = 0.29 + rand() * 0.06;
+  const radialShift = (rand() - 0.5) * 0.14;
+
+  return {
+    die1: [cx - tx * halfSep + nx * radialShift, cz - tz * halfSep + nz * radialShift],
+    die2: [cx + tx * halfSep - nx * radialShift, cz + tz * halfSep - nz * radialShift],
+    yaw1: (rand() - 0.5) * 1.4,
+    yaw2: (rand() - 0.5) * 1.4,
+  };
+}
+
+/**
+ * Evaluates normalized roll animation `progress` in `[0, 1]` across 3 distinct phases:
+ * 1) `0.00..0.28`: Pickup off previous board spots toward mid-air
+ * 2) `0.28..0.50`: Mid-air gather & rattle shake
+ * 3) `0.50..1.00`: Throw down onto board with damped 3-bounce gravity & spin settle
+ */
+export function sampleDiceRollPhase(progress: number): DiceRollPhaseSample {
+  const t = Math.max(0, Math.min(1, progress));
+
+  if (t >= 1) {
+    return {
+      liftHeight: 0,
+      blendToTarget: 1,
+      gatherFactor: 0,
+      isShaking: false,
+      shakeX: 0,
+      shakeZ: 0,
+      spinRemain: 0,
+      impactPulse: 0,
+    };
+  }
+
+  if (t < 0.28) {
+    const k = t / 0.28;
+    const easeOut = 1 - Math.pow(1 - k, 2);
+    return {
+      liftHeight: easeOut * 2.05,
+      blendToTarget: k * 0.48,
+      gatherFactor: easeOut,
+      isShaking: false,
+      shakeX: 0,
+      shakeZ: 0,
+      spinRemain: 1 - 0.12 * k,
+      impactPulse: 0,
+    };
+  }
+
+  if (t < 0.5) {
+    const k = (t - 0.28) / 0.22;
+    return {
+      liftHeight: 2.05 + Math.sin(k * Math.PI) * 0.28,
+      blendToTarget: 0.48 + k * 0.17,
+      gatherFactor: 1,
+      isShaking: true,
+      shakeX: Math.sin(k * Math.PI * 8) * 0.14,
+      shakeZ: Math.cos(k * Math.PI * 10) * 0.12,
+      spinRemain: 0.88 - 0.18 * k,
+      impactPulse: 0,
+    };
+  }
+
+  const k = (t - 0.5) / 0.5;
+  let liftHeight = 0;
+  if (k < 0.44) {
+    const u = k / 0.44;
+    liftHeight = 2.05 * (1 - u * u);
+  } else if (k < 0.72) {
+    const u = (k - 0.44) / 0.28;
+    liftHeight = Math.sin(u * Math.PI) * 0.46;
+  } else if (k < 0.9) {
+    const u = (k - 0.72) / 0.18;
+    liftHeight = Math.sin(u * Math.PI) * 0.16;
+  } else {
+    const u = (k - 0.9) / 0.1;
+    liftHeight = Math.sin(u * Math.PI) * 0.04;
+  }
+
+  const spreadK = Math.min(1, k / 0.56);
+  const impactPulse =
+    k >= 0.42 && k <= 0.92 ? (k - 0.42) / 0.5 : 0;
+
+  return {
+    liftHeight,
+    blendToTarget: 0.65 + 0.35 * Math.min(1, k / 0.65),
+    gatherFactor: 1 - spreadK,
+    isShaking: false,
+    shakeX: 0,
+    shakeZ: 0,
+    spinRemain: 0.7 * Math.pow(1 - k, 2.2),
+    impactPulse,
+  };
 }
 
 /** Converts 2D pixel coordinates into Three.js `[X, Z]` world units scaled by `1 / hexSize`. */
