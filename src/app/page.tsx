@@ -4,23 +4,22 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   Award,
-  Castle,
   Check,
   Dices,
   ExternalLink,
   Hammer,
-  Home,
   LayoutGrid,
   Maximize2,
   Minimize2,
   Route,
   ScrollText,
-  Sparkles,
   Swords,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
+import { AvatarPortrait } from "@/components/avatar/AvatarPortrait";
+import { BuildCardDeck } from "@/components/board/BuildCardDeck";
 import { DieFaceMiniSvg, HexBoard } from "@/components/board/HexBoard";
 import { PlayerCardHand } from "@/components/board/PlayerCardHand";
 import { MatchLobby } from "@/components/lobby/MatchLobby";
@@ -39,14 +38,11 @@ import {
 import { evaluateBotAction } from "@/game/bot";
 import {
   applyAction,
-  canAfford,
   createInitialState,
   getValidPlacements,
 } from "@/game/rules";
 import {
   ALL_RESOURCES,
-  BUILD_COSTS,
-  BUILD_LIMITS,
   GameMode,
   GameState,
   PlayerConfig,
@@ -54,6 +50,7 @@ import {
   createEmptyHand,
   totalResources,
 } from "@/game/types";
+import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
 import { cn } from "@/lib/utils";
@@ -117,7 +114,11 @@ export default function HomePage() {
   const [matchConfig, setMatchConfig] = useState<{
     mode: GameMode;
     players: PlayerConfig[];
+    avatars?: Record<string, CharacterProfile>;
   } | null>(null);
+  const [playerAvatars, setPlayerAvatars] = useState<
+    Record<string, CharacterProfile>
+  >({});
   const [matchMeta, setMatchMeta] = useState<{
     matchPda?: string;
     stakeLamports?: number;
@@ -289,11 +290,17 @@ export default function HomePage() {
   function handleStartMatch(params: {
     mode: GameMode;
     players: PlayerConfig[];
+    avatars?: Record<string, CharacterProfile>;
     matchPda?: string;
     stakeLamports?: number;
   }) {
     const initial = createInitialState(params.mode, params.players);
-    setMatchConfig({ mode: params.mode, players: params.players });
+    setMatchConfig({
+      mode: params.mode,
+      players: params.players,
+      avatars: params.avatars,
+    });
+    setPlayerAvatars(params.avatars ?? {});
     setGameState(initial);
     setMatchMeta({
       matchPda: params.matchPda,
@@ -518,12 +525,15 @@ export default function HomePage() {
           className="pointer-events-none absolute inset-x-0 top-2.5 z-20 flex flex-col items-center gap-1.5 px-4 sm:px-52"
         >
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {gameState.players.map((p) => {
+            {gameState.players.map((p, idx) => {
               const isActive = currentPlayer?.id === p.id;
               const shownVp = p.isBot ? p.victoryPoints : p.totalVictoryPoints;
               const hasRoad = gameState.longestRoadHolderId === p.id;
               const hasArmy = gameState.largestArmyHolderId === p.id;
               const cardCount = totalResources(p.resources);
+              const avatar =
+                playerAvatars[p.id] ??
+                PRESET_CHARACTERS[idx % PRESET_CHARACTERS.length];
 
               return (
                 <div
@@ -532,15 +542,16 @@ export default function HomePage() {
                     "pointer-events-auto flex items-center gap-2.5 rounded-2xl border-2 px-3 py-1.5 shadow-[0_10px_24px_rgba(8,4,1,0.55)] backdrop-blur-sm transition-all",
                     isActive
                       ? "border-[#F5C156] bg-[#2D1A0E]/95 ring-2 ring-[#F5C156]/45"
-                      : "border-[#7D5A36]/80 bg-[#20130B]/88 opacity-90"
+                      : "border-[#7D5A36]/80 bg-[#20130B]/90 opacity-90"
                   )}
                 >
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#FAF2E1]/85 font-display text-xs font-extrabold text-white shadow-inner"
-                    style={{ backgroundColor: p.color }}
-                  >
-                    {p.name.slice(0, 1).toUpperCase()}
-                  </div>
+                  <AvatarPortrait
+                    appearance={avatar.appearance}
+                    size="sm"
+                    ringColor={p.color}
+                    active={isActive}
+                    title={p.name}
+                  />
 
                   <div className="min-w-[82px]">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -657,7 +668,7 @@ export default function HomePage() {
           )}
 
           {pendingHumanDiscard > 0 && humanPlayer && (
-            <div className="pointer-events-auto mt-1 w-72 space-y-2 rounded-2xl border-2 border-[#E3A09E] bg-[#FAF2E1]/98 p-3 text-xs text-[#23150D] shadow-2xl">
+            <div className="pointer-events-auto mt-1 w-72 space-y-2 rounded-2xl border-2 border-[#E3A09E] bg-[#FAF2E1]/95 p-3 text-xs text-[#23150D] shadow-2xl">
               <div className="font-bold text-[#921D1A]">
                 Salió 7: descarta {pendingHumanDiscard} cartas (
                 {discardSelectedCount}/{pendingHumanDiscard})
@@ -735,7 +746,7 @@ export default function HomePage() {
           {isHumanTurn &&
             gameState.subPhase === "steal_resource" &&
             gameState.stealCandidates.length > 0 && (
-              <div className="pointer-events-auto mt-1 w-64 space-y-1.5 rounded-2xl border-2 border-[#E3A09E] bg-[#FAF2E1]/98 p-3 text-xs text-[#23150D] shadow-2xl">
+              <div className="pointer-events-auto mt-1 w-64 space-y-1.5 rounded-2xl border-2 border-[#E3A09E] bg-[#FAF2E1]/95 p-3 text-xs text-[#23150D] shadow-2xl">
                 <div className="font-bold text-[#921D1A]">
                   Elige a quién robar 1 carta:
                 </div>
@@ -925,200 +936,87 @@ export default function HomePage() {
           </button>
         </div>
 
-        {/* Floating Build Popover directly beside the Right Action Rail */}
+        {/* Collectible Build Cards directly beside the Right Action Rail */}
         {activePanel === "build" && humanPlayer && (
-          <div
-            data-testid="build-popover"
-            className="pointer-events-auto absolute right-[82px] top-1/2 z-30 w-72 -translate-y-1/2 rounded-2xl border-2 border-[#D2B68A] bg-[#FAF2E1]/96 p-3.5 text-[#23150D] shadow-[0_20px_50px_rgba(8,4,1,0.6)] backdrop-blur-md"
-          >
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[#5A402C]">
-                Construir / Comprar
-              </span>
-              <button
-                type="button"
-                aria-label="Cerrar menú construir"
-                onClick={() => setActivePanel(null)}
-                className="rounded-md p-1 text-[#7A5D44] hover:bg-[#EAD8B8]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <button
-                type="button"
-                disabled={
-                  !canMainAct ||
-                  !canAfford(humanPlayer.resources, BUILD_COSTS.road) ||
-                  humanPlayer.roadsBuilt >= BUILD_LIMITS.road
-                }
-                onClick={() => {
-                  setBuildMode((m) => (m === "road" ? null : "road"));
-                  setActivePanel(null);
-                }}
-                className={cn(
-                  "flex w-full items-center justify-between rounded-xl border-2 px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45",
-                  buildMode === "road"
-                    ? "border-[#C97A16] bg-[#FBECC8]"
-                    : "border-[#DEC9A6] bg-[#FFF8EB] hover:border-[#C2A06E]"
-                )}
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#DFEFF7] text-[#1E56B0]">
-                    <Route className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-extrabold">Camino</div>
-                    <div className="text-[10px] text-[#6B503B]">
-                      Quedan {BUILD_LIMITS.road - humanPlayer.roadsBuilt}
-                    </div>
-                  </div>
-                </div>
-                <Badge variant="secondary">1M 1L</Badge>
-              </button>
-
-              <button
-                type="button"
-                disabled={
-                  !canMainAct ||
-                  !canAfford(humanPlayer.resources, BUILD_COSTS.settlement) ||
-                  humanPlayer.settlementsBuilt >= BUILD_LIMITS.settlement
-                }
-                onClick={() => {
-                  setBuildMode((m) =>
-                    m === "settlement" ? null : "settlement"
-                  );
-                  setActivePanel(null);
-                }}
-                className={cn(
-                  "flex w-full items-center justify-between rounded-xl border-2 px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45",
-                  buildMode === "settlement"
-                    ? "border-[#C97A16] bg-[#FBECC8]"
-                    : "border-[#DEC9A6] bg-[#FFF8EB] hover:border-[#C2A06E]"
-                )}
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FAE6DF] text-[#B6492D]">
-                    <Home className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-extrabold">Poblado</div>
-                    <div className="text-[10px] text-[#6B503B]">
-                      Quedan{" "}
-                      {BUILD_LIMITS.settlement - humanPlayer.settlementsBuilt}{" "}
-                      · +1 PV
-                    </div>
-                  </div>
-                </div>
-                <Badge variant="secondary">1M 1L 1T 1O</Badge>
-              </button>
-
-              <button
-                type="button"
-                disabled={
-                  !canMainAct ||
-                  !canAfford(humanPlayer.resources, BUILD_COSTS.city) ||
-                  humanPlayer.citiesBuilt >= BUILD_LIMITS.city
-                }
-                onClick={() => {
-                  setBuildMode((m) => (m === "city" ? null : "city"));
-                  setActivePanel(null);
-                }}
-                className={cn(
-                  "flex w-full items-center justify-between rounded-xl border-2 px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45",
-                  buildMode === "city"
-                    ? "border-[#C97A16] bg-[#FBECC8]"
-                    : "border-[#DEC9A6] bg-[#FFF8EB] hover:border-[#C2A06E]"
-                )}
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E2F1E6] text-[#1C5C36]">
-                    <Castle className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-extrabold">Ciudad</div>
-                    <div className="text-[10px] text-[#6B503B]">
-                      Quedan {BUILD_LIMITS.city - humanPlayer.citiesBuilt} · +2
-                      PV
-                    </div>
-                  </div>
-                </div>
-                <Badge variant="secondary">2T 3Mi</Badge>
-              </button>
-
-              <button
-                type="button"
-                disabled={
-                  !canMainAct ||
-                  gameState.devCardDeck.length === 0 ||
-                  !canAfford(humanPlayer.resources, BUILD_COSTS.dev_card)
-                }
-                onClick={() => {
-                  dispatchSafe({
-                    type: "BUY_DEV_CARD",
-                    playerId: humanPlayer.id,
-                  });
-                  setActivePanel(null);
-                }}
-                className="flex w-full items-center justify-between rounded-xl border-2 border-[#CFAF7A] bg-[#F4E6C8] px-3 py-2 text-left transition hover:border-[#B3863C] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#23395D] text-[#FDE68A]">
-                    <Sparkles className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-extrabold">Comprar Carta</div>
-                    <div className="text-[10px] text-[#6B503B]">
-                      Mazo: {gameState.devCardDeck.length} cartas
-                    </div>
-                  </div>
-                </div>
-                <Badge variant="gold">1T 1O 1Mi</Badge>
-              </button>
-            </div>
-          </div>
+          <BuildCardDeck
+            player={humanPlayer}
+            canMainAct={canMainAct}
+            devDeckCount={gameState.devCardDeck.length}
+            buildMode={buildMode}
+            onSelectBuildMode={(mode) => {
+              setBuildMode((m) => (m === mode ? null : mode));
+              setActivePanel(null);
+            }}
+            onBuyDevCard={() => {
+              dispatchSafe({
+                type: "BUY_DEV_CARD",
+                playerId: humanPlayer.id,
+              });
+              setActivePanel(null);
+            }}
+            onClose={() => setActivePanel(null)}
+          />
         )}
 
         {/* Floating AI Voice Popover */}
-        {activePanel === "voice" && (
-          <div className="pointer-events-auto absolute right-[82px] top-1/2 z-30 w-72 -translate-y-1/2 rounded-2xl border-2 border-[#8EC7DF] bg-[#F4F8FB]/96 p-3.5 text-[#253B4B] shadow-2xl backdrop-blur-md">
-            <div className="mb-2 flex items-center justify-between">
-              <Badge variant="ocean">Rival IA por Voz · ElevenLabs</Badge>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="h-6 w-6"
-                  onClick={() => setVoiceEnabled((v) => !v)}
-                  title={voiceEnabled ? "Silenciar voz" : "Activar voz"}
-                >
-                  {voiceEnabled ? (
-                    <Volume2 className="h-3.5 w-3.5 text-[#1E56B0]" />
-                  ) : (
-                    <VolumeX className="h-3.5 w-3.5 text-[#7A6A5B]" />
-                  )}
-                </Button>
-                <button
-                  type="button"
-                  aria-label="Cerrar panel de voz"
-                  onClick={() => setActivePanel(null)}
-                  className="rounded-md p-1 text-[#5E768A] hover:bg-[#E2EFF6]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+        {activePanel === "voice" && (() => {
+          const botPlayer = gameState.players.find((p) => p.isBot);
+          const botAvatar =
+            (botPlayer && playerAvatars[botPlayer.id]) ?? PRESET_CHARACTERS[3];
+          return (
+            <div className="pointer-events-auto absolute right-[82px] top-1/2 z-30 w-80 -translate-y-1/2 rounded-2xl border-2 border-[#8EC7DF] bg-[#F4F8FB]/95 p-3.5 text-[#253B4B] shadow-2xl backdrop-blur-md">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AvatarPortrait
+                    appearance={botAvatar.appearance}
+                    size="sm"
+                    ringColor={botPlayer?.color ?? botAvatar.pieceColor}
+                    title={botPlayer?.name ?? botAvatar.name}
+                  />
+                  <div>
+                    <div className="text-xs font-extrabold text-[#1E3548]">
+                      {botPlayer?.name ?? botAvatar.name}
+                    </div>
+                    <Badge variant="ocean" className="mt-0.5 py-0 text-[9px]">
+                      Voz IA · ElevenLabs
+                    </Badge>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6"
+                    onClick={() => setVoiceEnabled((v) => !v)}
+                    title={voiceEnabled ? "Silenciar voz" : "Activar voz"}
+                  >
+                    {voiceEnabled ? (
+                      <Volume2 className="h-3.5 w-3.5 text-[#1E56B0]" />
+                    ) : (
+                      <VolumeX className="h-3.5 w-3.5 text-[#7A6A5B]" />
+                    )}
+                  </Button>
+                  <button
+                    type="button"
+                    aria-label="Cerrar panel de voz"
+                    onClick={() => setActivePanel(null)}
+                    className="rounded-md p-1 text-[#5E768A] hover:bg-[#E2EFF6]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
+              <p className="rounded-xl border border-[#CFE3EE] bg-white px-3 py-2 text-xs italic leading-relaxed">
+                &ldquo;{botQuote}&rdquo;
+              </p>
             </div>
-            <p className="rounded-xl border border-[#CFE3EE] bg-white px-3 py-2 text-xs italic leading-relaxed">
-              &ldquo;{botQuote}&rdquo;
-            </p>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Floating Activity Log Popover */}
         {activePanel === "log" && (
-          <div className="pointer-events-auto absolute right-[82px] top-1/2 z-30 w-80 -translate-y-1/2 rounded-2xl border-2 border-[#D2B68A] bg-[#FAF2E1]/96 p-3.5 text-[#23150D] shadow-2xl backdrop-blur-md">
+          <div className="pointer-events-auto absolute right-[82px] top-1/2 z-30 w-80 -translate-y-1/2 rounded-2xl border-2 border-[#D2B68A] bg-[#FAF2E1]/95 p-3.5 text-[#23150D] shadow-2xl backdrop-blur-md">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#5A402C]">
                 Bitácora de Partida
@@ -1220,6 +1118,7 @@ export default function HomePage() {
         {gameState.phase === "finished" && !isAdmiringIsland && (
           <VictoryModal
             state={gameState}
+            playerAvatars={playerAvatars}
             matchPda={matchMeta?.matchPda}
             stakeLamports={matchMeta?.stakeLamports}
             onAdmireIsland={() => setIsAdmiringIsland(true)}
@@ -1228,6 +1127,7 @@ export default function HomePage() {
                 handleStartMatch({
                   mode: matchConfig.mode,
                   players: matchConfig.players,
+                  avatars: matchConfig.avatars,
                   matchPda: matchMeta?.matchPda,
                   stakeLamports: matchMeta?.stakeLamports,
                 });
