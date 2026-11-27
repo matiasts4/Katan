@@ -1,0 +1,17 @@
+# Reference guides — never submit inside project repo
+metodo-hackathon-chiledao/
+
+# Secrets & Solana keypairs
+.env
+.env.*
+!.env.example
+*-keypair.json
+*wallet*.json
+
+# Node / Next.js / Rust / Vercel
+node_modules/
+.next/
+out/
+dist/
+target/
+.vercel/
