@@ -58,20 +58,19 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   const programId = getProgramIdString();
 
   function buildPlayers(): PlayerConfig[] {
-    const hostWallet = wallet.publicKey?.toBase58() ?? null;
+    const hostWallet = wallet.publicKey?.toBase58();
     if (matchType === "bot") {
       return [
         {
           id: "p1",
           name: hostWallet ? `Tú (${hostWallet.slice(0, 4)}..)` : "Tú",
-          wallet: hostWallet,
+          walletAddress: hostWallet,
           color: "#C82828",
           isBot: false,
         },
         {
           id: "bot-1",
           name: "Rival IA (Voz)",
-          wallet: null,
           color: "#1E56B0",
           isBot: true,
         },
@@ -81,14 +80,13 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
       {
         id: "p1",
         name: hostWallet ? `Jugador 1 (${hostWallet.slice(0, 4)}..)` : "Jugador 1",
-        wallet: hostWallet,
+        walletAddress: hostWallet,
         color: "#C82828",
         isBot: false,
       },
       {
         id: "p2",
         name: "Jugador 2 (Local/Sala)",
-        wallet: null,
         color: "#D97706",
         isBot: false,
       },
@@ -98,7 +96,9 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   async function handleStartOnChain() {
     setErrorMsg(null);
     if (!wallet.connected || !wallet.publicKey) {
-      setErrorMsg("Conecta tu billetera Phantom en Solana Devnet para crear el escrow.");
+      setErrorMsg(
+        "Conecta tu billetera Phantom en Solana Devnet para crear el escrow."
+      );
       return;
     }
     setIsSubmitting(true);
@@ -141,7 +141,7 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
+    <div className="mx-auto max-w-6xl px-4 py-8">
       <Card className="mb-6 border-2 border-[#D2B68A] bg-gradient-to-br from-[#FFF8EA] via-[#FAF2E1] to-[#F0DEC0]">
         <CardHeader className="pb-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -154,9 +154,9 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
                 Katan Estratégico en 3D
               </CardTitle>
               <CardDescription className="mt-1.5 text-sm leading-relaxed text-[#5D432E]">
-                Coloniza la isla sobre un tablero de madera en 3D mientras Solana
-                custodia el pozo en escrow, sella trueques clave y liquida al
-                ganador automáticamente.
+                Coloniza la isla sobre un tablero de madera en 3D con dados
+                físicos animados, cartas de desarrollo, puertos marítimos y
+                liquidación automática en Solana.
               </CardDescription>
             </div>
 
@@ -210,8 +210,8 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
                 </Badge>
               </div>
               <p className="mt-1 text-xs text-[#614732]">
-                Partida ágil de ~2 minutos ideal para probar el tablero 3D y
-                cobrar el pozo en Solana.
+                Partida ágil de ~2 minutos con puertos, ladrón, cartas de
+                desarrollo y dados 3D.
               </p>
             </button>
 
@@ -234,8 +234,8 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
                 </Badge>
               </div>
               <p className="mt-1 text-xs text-[#614732]">
-                Isla completa con 54 vértices, 72 aristas, puertos costeros y
-                estrategia extendida.
+                Isla completa con 54 vértices, 72 aristas, 9 puertos costeros y
+                bonos de Ruta Larga y Gran Ejército.
               </p>
             </button>
           </CardContent>

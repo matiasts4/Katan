@@ -5,14 +5,25 @@ import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Billboard, OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import { Edge, GameState, HexTile, Terrain, Vertex } from "@/game/types";
 import {
-  computePortTransform,
-  computeRoadTransform,
+  EdgeNode,
+  GameState,
+  HexTile,
+  PortNode,
+  TerrainType,
+  VertexNode,
+} from "@/game/types";
+import {
+  DIE_BOX_FACES,
+  DieFaceValue,
+  computeEdgeRoadTransform,
+  computePort3DTransform,
+  getDieFaceEuler,
   getTilePropPositions,
   toWorldXZ,
 } from "./board3dGeometry";
 import {
+  getDieFaceTexture,
   getNumberTokenTexture,
   getPortSignTexture,
   getTerrainTexture,
@@ -24,6 +35,7 @@ export type CameraPreset = "tabletop" | "top";
 
 export interface Board3DSceneProps {
   state: GameState;
+  rollSeq: number;
   interactionMode: "settlement" | "road" | "city" | "robber" | null;
   validVertices: string[];
   validEdges: string[];
@@ -121,15 +133,15 @@ function CameraController({
     const pos: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 9.6, 1.1]
-          : [0, 6.7, 0.85]
+          ? [0, 10.6, 1.25]
+          : [0, 7.2, 0.9]
         : isClassic
-        ? [0, 6.1, 6.8]
-        : [0, 4.15, 4.65];
+        ? [0.45, 6.7, 7.8]
+        : [0.35, 4.55, 5.4];
 
     camera.position.set(pos[0], pos[1], pos[2]);
     if (controlsRef.current) {
-      controlsRef.current.target.set(0, 0, 0.12);
+      controlsRef.current.target.set(0.2, -0.02, 0.28);
       controlsRef.current.update();
     }
   }, [camera, mode, cameraView, resetToken]);
@@ -140,11 +152,224 @@ function CameraController({
       makeDefault
       enableDamping
       dampingFactor={0.08}
-      minDistance={2.8}
-      maxDistance={13.5}
+      minDistance={3.0}
+      maxDistance={15.0}
       minPolarAngle={0.14}
       maxPolarAngle={Math.PI / 2.22}
     />
+  );
+}
+
+function toDieFace(n: number | undefined): DieFaceValue {
+  if (n === 1 || n === 2 || n === 3 || n === 4 || n === 5 || n === 6) return n;
+  return 1;
+}
+
+/**
+ * Carved mahogany & green-felt dice tray on the front-right harbor bay with two
+ * physics-animated wooden dice that drop, tumble, bounce, and settle on exact faces.
+ */
+function AnimatedDice3D({
+  dice,
+  rollSeq,
+  mode,
+}: {
+  dice: [number, number] | null;
+  rollSeq: number;
+  mode: GameState["mode"];
+}) {
+  const die1YawRef = useRef<THREE.Group>(null);
+  const die2YawRef = useRef<THREE.Group>(null);
+  const die1MeshRef = useRef<THREE.Mesh>(null);
+  const die2MeshRef = useRef<THREE.Mesh>(null);
+  const impactRingRef = useRef<THREE.Mesh>(null);
+
+  const animRef = useRef({
+    active: false,
+    elapsed: 1,
+    duration: 0.92,
+  });
+
+  const dieSize = mode === "quick" ? 0.44 : 0.56;
+  const trayCenter: [number, number, number] =
+    mode === "quick" ? [2.85, 0.01, 1.6] : [4.6, 0.01, 2.55];
+  const restHeight = dieSize / 2 + 0.04;
+
+  const face1 = toDieFace(dice?.[0] ?? 5);
+  const face2 = toDieFace(dice?.[1] ?? 2);
+
+  const ivoryMaterials = useMemo(
+    () =>
+      DIE_BOX_FACES.map((face) => {
+        const tex = getDieFaceTexture(face, "ivory");
+        return new THREE.MeshStandardMaterial({
+          map: tex ?? undefined,
+          roughness: 0.36,
+          metalness: 0.04,
+        });
+      }),
+    []
+  );
+
+  const amberMaterials = useMemo(
+    () =>
+      DIE_BOX_FACES.map((face) => {
+        const tex = getDieFaceTexture(face, "amber");
+        return new THREE.MeshStandardMaterial({
+          map: tex ?? undefined,
+          roughness: 0.36,
+          metalness: 0.05,
+        });
+      }),
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      ivoryMaterials.forEach((m) => m.dispose());
+      amberMaterials.forEach((m) => m.dispose());
+    };
+  }, [ivoryMaterials, amberMaterials]);
+
+  // Trigger a fresh animated drop whenever rollSeq increments
+  useEffect(() => {
+    if (rollSeq > 0 && dice !== null) {
+      animRef.current.active = true;
+      animRef.current.elapsed = 0;
+    } else {
+      animRef.current.active = false;
+      animRef.current.elapsed = animRef.current.duration;
+    }
+  }, [rollSeq, dice]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    if (animRef.current.active) {
+      animRef.current.elapsed = Math.min(
+        animRef.current.duration,
+        animRef.current.elapsed + dt
+      );
+      if (animRef.current.elapsed >= animRef.current.duration) {
+        animRef.current.active = false;
+      }
+    }
+
+    const t = Math.min(1, animRef.current.elapsed / animRef.current.duration);
+    const [rx1, ry1, rz1] = getDieFaceEuler(face1);
+    const [rx2, ry2, rz2] = getDieFaceEuler(face2);
+
+    // 2-bounce damped vertical trajectory from height 3.1 down to restHeight
+    let bounceHeight = 0;
+    if (t < 0.48) {
+      const k = t / 0.48;
+      bounceHeight = (1 - k * k) * 2.85;
+    } else if (t < 0.76) {
+      const k = (t - 0.48) / 0.28;
+      bounceHeight = Math.sin(k * Math.PI) * 0.56;
+    } else if (t < 1) {
+      const k = (t - 0.76) / 0.24;
+      bounceHeight = Math.sin(k * Math.PI) * 0.16;
+    }
+
+    const easeOut = 1 - Math.pow(1 - t, 3);
+    const spinRemain = 1 - easeOut;
+    const spreadX = dieSize * 0.78;
+    const flightXOffset = (1 - easeOut) * 1.15;
+    const flightZOffset = (1 - easeOut) * -0.95;
+
+    if (die1YawRef.current && die1MeshRef.current) {
+      die1YawRef.current.position.set(
+        -spreadX - flightXOffset * 0.5,
+        restHeight + bounceHeight,
+        0.04 + flightZOffset
+      );
+      die1YawRef.current.rotation.set(0, -0.2 + spinRemain * Math.PI * 2, 0);
+      die1MeshRef.current.rotation.set(
+        rx1 + spinRemain * Math.PI * 6,
+        ry1 + spinRemain * Math.PI * 4,
+        rz1 + spinRemain * Math.PI * 2
+      );
+    }
+
+    if (die2YawRef.current && die2MeshRef.current) {
+      die2YawRef.current.position.set(
+        spreadX + flightXOffset * 0.4,
+        restHeight + bounceHeight * 1.05,
+        -0.06 + flightZOffset * 0.9
+      );
+      die2YawRef.current.rotation.set(0, 0.26 - spinRemain * Math.PI * 2, 0);
+      die2MeshRef.current.rotation.set(
+        rx2 - spinRemain * Math.PI * 4,
+        ry2 + spinRemain * Math.PI * 6,
+        rz2 + spinRemain * Math.PI * 4
+      );
+    }
+
+    if (impactRingRef.current) {
+      if (t >= 0.44 && t < 0.96) {
+        const ringProgress = (t - 0.44) / 0.52;
+        const s = 0.8 + ringProgress * 0.85;
+        impactRingRef.current.visible = true;
+        impactRingRef.current.scale.set(s, s, 1);
+        const mat = impactRingRef.current.material as THREE.MeshBasicMaterial;
+        mat.opacity = (1 - ringProgress) * 0.7;
+      } else {
+        impactRingRef.current.visible = false;
+      }
+    }
+  });
+
+  const trayWidth = dieSize * 3.35;
+  const trayDepth = dieSize * 2.15;
+
+  return (
+    <group position={trayCenter}>
+      {/* Carved mahogany wooden dice tray rim */}
+      <mesh position={[0, -0.02, 0]} castShadow receiveShadow>
+        <boxGeometry args={[trayWidth, 0.1, trayDepth]} />
+        <meshStandardMaterial color="#5C381F" roughness={0.62} />
+      </mesh>
+      {/* Green felt cushion pad */}
+      <mesh position={[0, 0.032, 0]} receiveShadow>
+        <boxGeometry args={[trayWidth - 0.14, 0.02, trayDepth - 0.14]} />
+        <meshStandardMaterial color="#205936" roughness={0.92} />
+      </mesh>
+
+      {/* Landing pulse ring */}
+      <mesh
+        ref={impactRingRef}
+        position={[0, 0.048, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        visible={false}
+      >
+        <ringGeometry args={[dieSize * 1.05, dieSize * 1.24, 32]} />
+        <meshBasicMaterial color="#FBBF24" transparent opacity={0} />
+      </mesh>
+
+      {/* Die 1 (Ivory wood) */}
+      <group ref={die1YawRef}>
+        <mesh
+          ref={die1MeshRef}
+          material={ivoryMaterials}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[dieSize, dieSize, dieSize]} />
+        </mesh>
+      </group>
+
+      {/* Die 2 (Honey amber wood) */}
+      <group ref={die2YawRef}>
+        <mesh
+          ref={die2MeshRef}
+          material={amberMaterials}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[dieSize, dieSize, dieSize]} />
+        </mesh>
+      </group>
+    </group>
   );
 }
 
@@ -153,7 +378,7 @@ function TerrainMiniatureProps({
   q,
   r,
 }: {
-  terrain: Terrain;
+  terrain: TerrainType;
   q: number;
   r: number;
 }) {
@@ -252,23 +477,28 @@ function TerrainMiniatureProps({
 
 function HexTileMesh({
   hex,
+  hexSize,
+  hasRobber,
   isRobberTarget,
   isHotDice,
   robberGeometry,
   onHexClick,
 }: {
   hex: HexTile;
+  hexSize: number;
+  hasRobber: boolean;
   isRobberTarget: boolean;
   isHotDice: boolean;
   robberGeometry: THREE.LatheGeometry;
   onHexClick: (hexId: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const [wx, wz] = toWorldXZ(hex.cx, hex.cy);
+  const [wx, wz] = toWorldXZ(hex.cx, hex.cy, hexSize);
 
   const terrainTex = useMemo(() => getTerrainTexture(hex.terrain), [hex.terrain]);
   const numberTex = useMemo(
-    () => (hex.numberToken !== null ? getNumberTokenTexture(hex.numberToken) : null),
+    () =>
+      hex.numberToken !== null ? getNumberTokenTexture(hex.numberToken) : null,
     [hex.numberToken]
   );
 
@@ -293,6 +523,7 @@ function HexTileMesh({
         onClick={(e) => {
           if (!isRobberTarget) return;
           e.stopPropagation();
+          setPointerCursor(false);
           onHexClick(hex.id);
         }}
         onPointerOver={(e) => {
@@ -310,10 +541,8 @@ function HexTileMesh({
         <meshStandardMaterial map={terrainTex} roughness={0.8} metalness={0.02} />
       </mesh>
 
-      {/* Miniature low-poly landmarks around outer hex margin */}
       <TerrainMiniatureProps terrain={hex.terrain} q={hex.q} r={hex.r} />
 
-      {/* Crimson ring when choosing robber destination */}
       {isRobberTarget && (
         <mesh position={[0, 0.095, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
           <ringGeometry args={[0.76, 0.89, 6]} />
@@ -325,7 +554,6 @@ function HexTileMesh({
         </mesh>
       )}
 
-      {/* Extruded cream number token */}
       {hex.numberToken !== null && numberTex && (
         <group position={[0, 0.095, 0]}>
           <mesh castShadow receiveShadow>
@@ -338,15 +566,14 @@ function HexTileMesh({
           </mesh>
           {isHotDice && (
             <mesh position={[0, -0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.32, 0.38, 32]} />
-              <meshBasicMaterial color="#F59E0B" transparent opacity={0.92} />
+              <ringGeometry args={[0.32, 0.39, 32]} />
+              <meshBasicMaterial color="#F59E0B" transparent opacity={0.95} />
             </mesh>
           )}
         </group>
       )}
 
-      {/* Turned wooden robber pawn */}
-      {hex.hasRobber && (
+      {hasRobber && (
         <group position={robberPos}>
           <mesh position={[0, 0.012, 0]} receiveShadow>
             <cylinderGeometry args={[0.19, 0.2, 0.024, 24]} />
@@ -382,8 +609,9 @@ function PulsingBeacon({
   );
 }
 
-function VertexNode({
+function VertexPiece({
   vertex,
+  hexSize,
   ownerColor,
   isValidBuild,
   interactionMode,
@@ -391,7 +619,8 @@ function VertexNode({
   cityGeometry,
   onVertexClick,
 }: {
-  vertex: Vertex;
+  vertex: VertexNode;
+  hexSize: number;
   ownerColor: string | null;
   isValidBuild: boolean;
   interactionMode: Board3DSceneProps["interactionMode"];
@@ -400,23 +629,11 @@ function VertexNode({
   onVertexClick: (vertexId: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const [wx, wz] = toWorldXZ(vertex.x, vertex.y);
-
-  const handleOver = (e: { stopPropagation: () => void }) => {
-    if (!isValidBuild) return;
-    e.stopPropagation();
-    setHovered(true);
-    setPointerCursor(true);
-  };
-
-  const handleOut = () => {
-    if (hovered) setHovered(false);
-    setPointerCursor(false);
-  };
+  const [wx, wz] = toWorldXZ(vertex.x, vertex.y, hexSize);
 
   return (
     <group position={[wx, 0, wz]}>
-      {vertex.building === "settlement" && ownerColor && (
+      {vertex.building?.type === "settlement" && ownerColor && (
         <mesh
           geometry={settlementGeometry}
           position={[0, 0.085, 0]}
@@ -431,7 +648,7 @@ function VertexNode({
         </mesh>
       )}
 
-      {vertex.building === "city" && ownerColor && (
+      {vertex.building?.type === "city" && ownerColor && (
         <mesh
           geometry={cityGeometry}
           position={[0, 0.085, 0]}
@@ -446,7 +663,6 @@ function VertexNode({
         </mesh>
       )}
 
-      {/* Interactive beacon + large invisible sphere hit target */}
       {isValidBuild && (
         <group>
           <PulsingBeacon
@@ -474,8 +690,15 @@ function VertexNode({
               setPointerCursor(false);
               onVertexClick(vertex.id);
             }}
-            onPointerOver={handleOver}
-            onPointerOut={handleOut}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              setHovered(true);
+              setPointerCursor(true);
+            }}
+            onPointerOut={() => {
+              if (hovered) setHovered(false);
+              setPointerCursor(false);
+            }}
           >
             <sphereGeometry args={[0.27, 12, 12]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
@@ -488,19 +711,29 @@ function VertexNode({
 
 function EdgeRoad({
   edge,
+  vertices,
+  hexSize,
   ownerColor,
   isValid,
   onEdgeClick,
 }: {
-  edge: Edge;
+  edge: EdgeNode;
+  vertices: Record<string, VertexNode>;
+  hexSize: number;
   ownerColor: string | null;
   isValid: boolean;
   onEdgeClick: (edgeId: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const tr = useMemo(() => computeRoadTransform(edge), [edge]);
+  const vA = vertices[edge.vertexIds[0]];
+  const vB = vertices[edge.vertexIds[1]];
 
-  if (!ownerColor && !isValid) {
+  const tr = useMemo(() => {
+    if (!vA || !vB) return null;
+    return computeEdgeRoadTransform(vA, vB, hexSize);
+  }, [vA, vB, hexSize]);
+
+  if (!tr || (!ownerColor && !isValid)) {
     return null;
   }
 
@@ -560,28 +793,40 @@ function EdgeRoad({
   );
 }
 
-function PortMarker({ vertex }: { vertex: Vertex }) {
-  const tr = useMemo(() => computePortTransform(vertex), [vertex]);
+function PortMarker({
+  port,
+  vertices,
+  hexSize,
+}: {
+  port: PortNode;
+  vertices: Record<string, VertexNode>;
+  hexSize: number;
+}) {
+  const tr = useMemo(
+    () => computePort3DTransform(port, vertices, hexSize),
+    [port, vertices, hexSize]
+  );
   const signTex = useMemo(
-    () => (vertex.port ? getPortSignTexture(vertex.port) : null),
-    [vertex.port]
+    () => getPortSignTexture(port.resource, port.ratio),
+    [port.resource, port.ratio]
   );
 
-  if (!vertex.port || !signTex) return null;
+  if (!signTex) return null;
 
   return (
     <group>
-      {/* Wooden pier */}
-      <mesh
-        position={[tr.pierX, 0.01, tr.pierZ]}
-        rotation={[0, tr.rotationY, 0]}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[0.42, 0.045, 0.11]} />
-        <meshStandardMaterial color="#8A5A32" roughness={0.75} />
-      </mesh>
-      {/* Upright parchment port sail/sign */}
+      {tr.piers.map((pier, idx) => (
+        <mesh
+          key={idx}
+          position={[pier.x, 0.01, pier.z]}
+          rotation={[0, pier.rotationY, 0]}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[pier.length * 0.9, 0.04, 0.085]} />
+          <meshStandardMaterial color="#8A5A32" roughness={0.75} />
+        </mesh>
+      ))}
       <Billboard position={[tr.dockX, 0.24, tr.dockZ]}>
         <mesh>
           <planeGeometry args={[0.56, 0.32]} />
@@ -594,6 +839,7 @@ function PortMarker({ vertex }: { vertex: Vertex }) {
 
 function KatanSceneContent({
   state,
+  rollSeq,
   interactionMode,
   validVertices,
   validEdges,
@@ -632,35 +878,36 @@ function KatanSceneContent({
   const activeDiceSum = state.lastDice
     ? state.lastDice[0] + state.lastDice[1]
     : null;
-  const seaRadius = state.mode === "quick" ? 3.55 : 5.35;
+  const seaRadius = state.mode === "quick" ? 3.85 : 5.75;
+  const hexSize = state.board.hexSize;
 
   return (
     <>
       <color attach="background" args={["#1A100A"]} />
-      <fog attach="fog" args={["#1A100A", 14, 24]} />
+      <fog attach="fog" args={["#1A100A", 16, 28]} />
 
-      {/* Warm overhead tabletop studio lighting */}
-      <hemisphereLight args={["#FFEED8", "#4D321E", 0.9]} />
+      {/* Warm overhead tabletop lighting */}
+      <hemisphereLight args={["#FFEED8", "#4D321E", 0.92]} />
       <directionalLight
-        position={[4.5, 8.2, 5.2]}
+        position={[4.8, 8.6, 5.4]}
         intensity={1.95}
         color="#FFF3DB"
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-near={1}
-        shadow-camera-far={24}
-        shadow-camera-left={-7}
-        shadow-camera-right={7}
-        shadow-camera-top={7}
-        shadow-camera-bottom={-7}
+        shadow-camera-far={26}
+        shadow-camera-left={-8}
+        shadow-camera-right={8}
+        shadow-camera-top={8}
+        shadow-camera-bottom={-8}
         shadow-bias={-0.0004}
       />
       <directionalLight position={[-5, 4, -4]} intensity={0.45} color="#CBE5F5" />
 
       {/* Walnut wood table underneath */}
       <mesh position={[0, -0.35, 0]} receiveShadow>
-        <boxGeometry args={[28, 0.3, 28]} />
+        <boxGeometry args={[30, 0.3, 30]} />
         <meshStandardMaterial
           map={woodTex}
           color="#6E4A2F"
@@ -691,35 +938,45 @@ function KatanSceneContent({
       </mesh>
 
       {/* Hex tiles */}
-      {state.hexes.map((hex) => (
-        <HexTileMesh
-          key={hex.id}
-          hex={hex}
-          isRobberTarget={interactionMode === "robber" && !hex.hasRobber}
-          isHotDice={activeDiceSum !== null && hex.numberToken === activeDiceSum}
-          robberGeometry={robberGeometry}
-          onHexClick={onHexClick}
-        />
-      ))}
+      {Object.values(state.board.hexes).map((hex) => {
+        const hasRobber = state.board.robberHexId === hex.id;
+        return (
+          <HexTileMesh
+            key={hex.id}
+            hex={hex}
+            hexSize={hexSize}
+            hasRobber={hasRobber}
+            isRobberTarget={interactionMode === "robber" && !hasRobber}
+            isHotDice={activeDiceSum !== null && hex.numberToken === activeDiceSum}
+            robberGeometry={robberGeometry}
+            onHexClick={onHexClick}
+          />
+        );
+      })}
 
       {/* Roads */}
-      {Object.values(state.edges).map((edge) => (
+      {Object.values(state.board.edges).map((edge) => (
         <EdgeRoad
           key={edge.id}
           edge={edge}
-          ownerColor={edge.ownerId ? playerColorMap[edge.ownerId] ?? null : null}
+          vertices={state.board.vertices}
+          hexSize={hexSize}
+          ownerColor={
+            edge.roadOwnerId ? playerColorMap[edge.roadOwnerId] ?? null : null
+          }
           isValid={interactionMode === "road" && validEdgeSet.has(edge.id)}
           onEdgeClick={onEdgeClick}
         />
       ))}
 
       {/* Settlements, Cities & placement beacons */}
-      {Object.values(state.vertices).map((vertex) => (
-        <VertexNode
+      {Object.values(state.board.vertices).map((vertex) => (
+        <VertexPiece
           key={vertex.id}
           vertex={vertex}
+          hexSize={hexSize}
           ownerColor={
-            vertex.ownerId ? playerColorMap[vertex.ownerId] ?? null : null
+            vertex.building ? playerColorMap[vertex.building.playerId] ?? null : null
           }
           isValidBuild={
             (interactionMode === "settlement" || interactionMode === "city") &&
@@ -733,11 +990,17 @@ function KatanSceneContent({
       ))}
 
       {/* Coastal port docks */}
-      {Object.values(state.vertices)
-        .filter((v) => v.port !== null)
-        .map((vertex) => (
-          <PortMarker key={`port3d-${vertex.id}`} vertex={vertex} />
-        ))}
+      {state.board.ports.map((port) => (
+        <PortMarker
+          key={port.id}
+          port={port}
+          vertices={state.board.vertices}
+          hexSize={hexSize}
+        />
+      ))}
+
+      {/* Animated falling 3D dice on wooden dice tray */}
+      <AnimatedDice3D dice={state.lastDice} rollSeq={rollSeq} mode={state.mode} />
 
       <CameraController
         mode={state.mode}
@@ -753,7 +1016,7 @@ export function Board3DScene(props: Board3DSceneProps) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 40, near: 0.1, far: 60, position: [0, 4.15, 4.65] }}
+      camera={{ fov: 40, near: 0.1, far: 65, position: [0.35, 4.55, 5.4] }}
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,

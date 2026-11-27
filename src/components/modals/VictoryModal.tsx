@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ExternalLink, ShieldCheck, Trophy } from "lucide-react";
-import { computeBoardHash } from "@/components/board/demoMockEngine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { boardHashToHex, computeBoardHash } from "@/game/hash";
 import { GameState } from "@/game/types";
 import {
   finishMatchOnChain,
@@ -24,10 +24,17 @@ import {
 
 interface VictoryModalProps {
   state: GameState;
+  matchPda?: string;
+  stakeLamports?: number;
   onRestart: () => void;
 }
 
-export function VictoryModal({ state, onRestart }: VictoryModalProps) {
+export function VictoryModal({
+  state,
+  matchPda,
+  stakeLamports,
+  onRestart,
+}: VictoryModalProps) {
   const { connection } = useConnection();
   const wallet = useWallet();
 
@@ -42,31 +49,29 @@ export function VictoryModal({ state, onRestart }: VictoryModalProps) {
   useEffect(() => {
     computeBoardHash(state).then((bytes) => {
       setBoardHashBytes(bytes);
-      const hex = Array.from(bytes)
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-      setBoardHashHex(hex);
+      setBoardHashHex(boardHashToHex(bytes));
     });
   }, [state]);
 
   if (!winner) return null;
 
   const canSettleOnChain =
-    Boolean(state.matchPda) &&
+    Boolean(matchPda) &&
     isProgramConfigured() &&
     Boolean(wallet.publicKey) &&
     boardHashBytes !== null;
 
   async function handleFinishOnChain() {
-    if (!state.matchPda || !boardHashBytes || !wallet.publicKey) return;
+    if (!matchPda || !boardHashBytes || !wallet.publicKey) return;
     setErrorMsg(null);
     setSettling(true);
     try {
-      const winnerPubkey = winner?.wallet || wallet.publicKey.toBase58();
+      const winnerPubkey =
+        winner?.walletAddress || wallet.publicKey.toBase58();
       const res = await finishMatchOnChain({
         connection,
         wallet,
-        matchPda: state.matchPda,
+        matchPda,
         winnerPubkey,
         finalBoardHash: boardHashBytes,
       });
@@ -89,8 +94,8 @@ export function VictoryModal({ state, onRestart }: VictoryModalProps) {
             Victoria de {winner.name}
           </DialogTitle>
           <DialogDescription>
-            Alcanzó {winner.victoryPoints} Puntos de Victoria en el turno{" "}
-            {state.turn}.
+            Alcanzó {winner.totalVictoryPoints} Puntos de Victoria en el turno{" "}
+            {state.turnNumber}.
           </DialogDescription>
         </DialogHeader>
 
@@ -98,9 +103,7 @@ export function VictoryModal({ state, onRestart }: VictoryModalProps) {
           <div className="flex items-center justify-between">
             <span className="font-semibold text-[#5D432E]">Pozo en Escrow:</span>
             <Badge variant="gold">
-              {state.stakeLamports
-                ? `${lamportsToSol(state.stakeLamports)} SOL`
-                : "Modo Demo"}
+              {stakeLamports ? `${lamportsToSol(stakeLamports)} SOL` : "Modo Demo"}
             </Badge>
           </div>
           <Separator />

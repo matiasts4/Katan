@@ -14,13 +14,14 @@ import {
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { getPlayerTradeRate } from "@/game/expansion";
 import {
+  ALL_RESOURCES,
   GameState,
-  RESOURCE_INDEX,
-  RESOURCE_LABELS_ES,
-  RESOURCES,
+  RESOURCE_TO_ANCHOR_INDEX,
   Resource,
 } from "@/game/types";
+import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import {
   acceptTradeOnChain,
   createTradeOnChain,
@@ -31,12 +32,17 @@ import {
 interface TradeModalProps {
   state: GameState;
   playerId: string;
+  matchPda?: string;
   onClose: () => void;
-  onBankTrade: (give: Resource, want: Resource) => void;
-  onSealedTrade: (
-    give: Resource,
+  onBankTrade: (
+    giveResource: Resource,
     giveAmount: number,
-    want: Resource,
+    receiveResource: Resource
+  ) => void;
+  onSealedTrade: (
+    giveResource: Resource,
+    giveAmount: number,
+    wantResource: Resource,
     wantAmount: number,
     tradePda?: string,
     txSignature?: string
@@ -46,6 +52,7 @@ interface TradeModalProps {
 export function TradeModal({
   state,
   playerId,
+  matchPda,
   onClose,
   onBankTrade,
   onSealedTrade,
@@ -64,7 +71,9 @@ export function TradeModal({
 
   if (!player) return null;
 
-  const canBankTrade = player.resources[giveRes] >= 4 && giveRes !== wantRes;
+  const bankRate = getPlayerTradeRate(state, playerId, giveRes);
+  const canBankTrade =
+    player.resources[giveRes] >= bankRate && giveRes !== wantRes;
   const canRivalTrade =
     player.resources[giveRes] >= giveAmount &&
     giveAmount > 0 &&
@@ -78,22 +87,22 @@ export function TradeModal({
       return;
     }
 
-    if (sealOnChain && state.matchPda && isProgramConfigured()) {
+    if (sealOnChain && matchPda && isProgramConfigured()) {
       setIsSealing(true);
       try {
         const created = await createTradeOnChain({
           connection,
           wallet,
-          matchPda: state.matchPda,
-          giveResource: RESOURCE_INDEX[giveRes],
+          matchPda,
+          giveResource: RESOURCE_TO_ANCHOR_INDEX[giveRes],
           giveAmount,
-          wantResource: RESOURCE_INDEX[wantRes],
+          wantResource: RESOURCE_TO_ANCHOR_INDEX[wantRes],
           wantAmount,
         });
         const accepted = await acceptTradeOnChain({
           connection,
           wallet,
-          matchPda: state.matchPda,
+          matchPda,
           tradePda: created.tradePda,
         });
         onSealedTrade(
@@ -126,8 +135,8 @@ export function TradeModal({
             Comercio de Recursos
           </DialogTitle>
           <DialogDescription>
-            Intercambia cartas con el banco marítimo (4:1) o sella un trueque
-            directo con tu rival.
+            Usa puertos marítimos ({bankRate}:1) con el banco o negocia un
+            trueque directo con tu rival.
           </DialogDescription>
         </DialogHeader>
 
@@ -136,7 +145,7 @@ export function TradeModal({
           onValueChange={(val) => setTab(val === "p2p" ? "p2p" : "bank")}
         >
           <TabsList>
-            <TabsTrigger value="bank">Banco (4:1)</TabsTrigger>
+            <TabsTrigger value="bank">Banco ({bankRate}:1)</TabsTrigger>
             <TabsTrigger value="p2p">Trueque con Rival</TabsTrigger>
           </TabsList>
 
@@ -150,7 +159,7 @@ export function TradeModal({
                 onChange={(e) => setGiveRes(e.target.value as Resource)}
                 className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-medium text-[#23150D] focus:border-[#C97A16] focus:outline-none"
               >
-                {RESOURCES.map((r) => (
+                {ALL_RESOURCES.map((r) => (
                   <option key={r} value={r}>
                     {RESOURCE_LABELS_ES[r]} ({player.resources[r]})
                   </option>
@@ -167,7 +176,7 @@ export function TradeModal({
                 onChange={(e) => setWantRes(e.target.value as Resource)}
                 className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-medium text-[#23150D] focus:border-[#C97A16] focus:outline-none"
               >
-                {RESOURCES.map((r) => (
+                {ALL_RESOURCES.map((r) => (
                   <option key={r} value={r}>
                     {RESOURCE_LABELS_ES[r]} ({player.resources[r]})
                   </option>
@@ -178,8 +187,13 @@ export function TradeModal({
 
           <TabsContent value="bank" className="space-y-4">
             <div className="flex items-center justify-between rounded-xl border border-[#DFC9A4] bg-[#F3E4C8] px-3.5 py-2.5 text-xs">
-              <span className="font-medium text-[#5D432E]">Tasa estándar</span>
-              <Badge variant="ocean">4 {RESOURCE_LABELS_ES[giveRes]} → 1 {RESOURCE_LABELS_ES[wantRes]}</Badge>
+              <span className="font-medium text-[#5D432E]">
+                {bankRate < 4 ? "Bonificación de puerto activa" : "Tasa estándar"}
+              </span>
+              <Badge variant="ocean">
+                {bankRate} {RESOURCE_LABELS_ES[giveRes]} → 1{" "}
+                {RESOURCE_LABELS_ES[wantRes]}
+              </Badge>
             </div>
 
             <Button
@@ -188,11 +202,11 @@ export function TradeModal({
               className="w-full"
               disabled={!canBankTrade}
               onClick={() => {
-                onBankTrade(giveRes, wantRes);
+                onBankTrade(giveRes, bankRate, wantRes);
                 onClose();
               }}
             >
-              Cambiar 4 {RESOURCE_LABELS_ES[giveRes]} por 1{" "}
+              Cambiar {bankRate} {RESOURCE_LABELS_ES[giveRes]} por 1{" "}
               {RESOURCE_LABELS_ES[wantRes]}
             </Button>
           </TabsContent>
@@ -236,7 +250,7 @@ export function TradeModal({
             )}
 
             <div className="space-y-2">
-              {state.matchPda && isProgramConfigured() && (
+              {matchPda && isProgramConfigured() && (
                 <Button
                   type="button"
                   variant="gold"
@@ -257,7 +271,7 @@ export function TradeModal({
                 disabled={!canRivalTrade || isSealing}
                 onClick={() => handleRivalTrade(false)}
               >
-                Ejecutar Trueque Off-Chain (Rápido)
+                Proponer Trueque al Rival
               </Button>
             </div>
           </TabsContent>

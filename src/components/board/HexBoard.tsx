@@ -5,8 +5,11 @@ import React, { useMemo, useState } from "react";
 import { Box, Compass, Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { GameState, Terrain } from "@/game/types";
+import { GameState, PIP_COUNT, TerrainType } from "@/game/types";
+import { RESOURCE_SHORT_ES, TERRAIN_LABELS_ES } from "@/lib/gameLabels";
+import { cn } from "@/lib/utils";
 import type { CameraPreset } from "./Board3DScene";
+import type { DieFaceValue } from "./board3dGeometry";
 
 const Board3DSceneDynamic = dynamic(() => import("./Board3DScene"), {
   ssr: false,
@@ -49,19 +52,94 @@ class WebGLErrorBoundary extends React.Component<
   }
 }
 
-const HEX_RADIUS = 56;
-
 const TERRAIN_STYLES_2D: Record<
-  Terrain,
-  { fill: string; stroke: string; badge: string }
+  TerrainType,
+  { fill: string; stroke: string }
 > = {
-  wood: { fill: "#286634", stroke: "#EBD6AC", badge: "Madera" },
-  brick: { fill: "#AD472B", stroke: "#EBD6AC", badge: "Ladrillo" },
-  wheat: { fill: "#D99C24", stroke: "#EBD6AC", badge: "Trigo" },
-  sheep: { fill: "#7AB541", stroke: "#EBD6AC", badge: "Oveja" },
-  ore: { fill: "#697180", stroke: "#EBD6AC", badge: "Mineral" },
-  desert: { fill: "#D2AF72", stroke: "#EBD6AC", badge: "Desierto" },
+  wood: { fill: "#286634", stroke: "#EBD6AC" },
+  brick: { fill: "#AD472B", stroke: "#EBD6AC" },
+  wheat: { fill: "#D99C24", stroke: "#EBD6AC" },
+  sheep: { fill: "#7AB541", stroke: "#EBD6AC" },
+  ore: { fill: "#697180", stroke: "#EBD6AC" },
+  desert: { fill: "#D2AF72", stroke: "#EBD6AC" },
 };
+
+const PIP_GRID: Record<DieFaceValue, Array<[number, number]>> = {
+  1: [[16, 16]],
+  2: [
+    [9, 9],
+    [23, 23],
+  ],
+  3: [
+    [9, 9],
+    [16, 16],
+    [23, 23],
+  ],
+  4: [
+    [9, 9],
+    [23, 9],
+    [9, 23],
+    [23, 23],
+  ],
+  5: [
+    [9, 9],
+    [23, 9],
+    [16, 16],
+    [9, 23],
+    [23, 23],
+  ],
+  6: [
+    [9, 8],
+    [23, 8],
+    [9, 16],
+    [23, 16],
+    [9, 24],
+    [23, 24],
+  ],
+};
+
+function DieFaceMiniSvg({
+  value,
+  variant,
+}: {
+  value: number;
+  variant: "ivory" | "amber";
+}) {
+  const safeVal = (
+    value >= 1 && value <= 6 ? value : 1
+  ) as DieFaceValue;
+  const pips = PIP_GRID[safeVal];
+
+  return (
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 32 32"
+      aria-label={`Dado ${safeVal}`}
+      className="shrink-0 drop-shadow-sm"
+    >
+      <rect
+        x="1"
+        y="1"
+        width="30"
+        height="30"
+        rx="6"
+        fill={variant === "ivory" ? "#FAF2E1" : "#F3B649"}
+        stroke={variant === "ivory" ? "#C2A16D" : "#8A5410"}
+        strokeWidth="2"
+      />
+      {pips.map(([cx, cy], idx) => (
+        <circle
+          key={idx}
+          cx={cx}
+          cy={cy}
+          r={safeVal === 1 ? 3.5 : 2.5}
+          fill={safeVal === 1 ? "#C42525" : "#24160E"}
+        />
+      ))}
+    </svg>
+  );
+}
 
 function getHexPolygonPoints(cx: number, cy: number, radius: number): string {
   const pts: string[] = [];
@@ -72,11 +150,6 @@ function getHexPolygonPoints(cx: number, cy: number, radius: number): string {
     pts.push(`${x.toFixed(2)},${y.toFixed(2)}`);
   }
   return pts.join(" ");
-}
-
-function getPips(num: number | null): number {
-  if (!num) return 0;
-  return 6 - Math.abs(7 - num);
 }
 
 function HexBoard2DFallback({
@@ -100,7 +173,8 @@ function HexBoard2DFallback({
   onEdgeClick: (edgeId: string) => void;
   onHexClick: (hexId: string) => void;
 }) {
-  const baseSpan = state.mode === "quick" ? 210 : 300;
+  const hexRadius = state.board.hexSize;
+  const baseSpan = state.mode === "quick" ? 225 : 325;
   const viewWidth = baseSpan * 2;
   const viewHeight = baseSpan * 1.9;
   const scaledW = viewWidth / zoom;
@@ -120,13 +194,14 @@ function HexBoard2DFallback({
       aria-label="Tablero hexagonal de Katan"
     >
       {/* Hex Tiles */}
-      {state.hexes.map((hex) => {
+      {Object.values(state.board.hexes).map((hex) => {
         const style = TERRAIN_STYLES_2D[hex.terrain];
         const isHot = hex.numberToken === 6 || hex.numberToken === 8;
         const isDiceMatch =
           activeDiceSum !== null && hex.numberToken === activeDiceSum;
-        const pips = getPips(hex.numberToken);
-        const robberSelectable = interactionMode === "robber" && !hex.hasRobber;
+        const pips = hex.numberToken ? PIP_COUNT[hex.numberToken] ?? 0 : 0;
+        const hasRobber = state.board.robberHexId === hex.id;
+        const robberSelectable = interactionMode === "robber" && !hasRobber;
 
         return (
           <g
@@ -135,24 +210,24 @@ function HexBoard2DFallback({
             className={robberSelectable ? "cursor-pointer" : ""}
           >
             <polygon
-              points={getHexPolygonPoints(hex.cx, hex.cy, HEX_RADIUS - 1)}
+              points={getHexPolygonPoints(hex.cx, hex.cy, hexRadius - 1)}
               fill={style.fill}
               stroke={robberSelectable ? "#EF4444" : style.stroke}
-              strokeWidth={robberSelectable ? 4 : 4.5}
+              strokeWidth={robberSelectable ? 4.5 : 4.5}
               strokeLinejoin="round"
             />
 
             <text
               x={hex.cx}
-              y={hex.cy - 24}
+              y={hex.cy - 25}
               textAnchor="middle"
               fill="#FFF8EA"
-              fontSize="7.5"
+              fontSize="8"
               fontWeight="700"
               letterSpacing="0.06em"
               className="pointer-events-none"
             >
-              {style.badge.toUpperCase()}
+              {TERRAIN_LABELS_ES[hex.terrain].toUpperCase()}
             </text>
 
             {hex.numberToken !== null && (
@@ -161,26 +236,26 @@ function HexBoard2DFallback({
                   <circle
                     cx={hex.cx}
                     cy={hex.cy + 4}
-                    r={19}
+                    r={20.5}
                     fill="none"
                     stroke="#FBBF24"
-                    strokeWidth={2.5}
+                    strokeWidth={2.8}
                   />
                 )}
                 <circle
                   cx={hex.cx}
                   cy={hex.cy + 4}
-                  r={15.5}
+                  r={16.5}
                   fill="#F7E8C6"
                   stroke={isHot ? "#C42525" : "#CBB082"}
                   strokeWidth={isHot ? 1.8 : 1.2}
                 />
                 <text
                   x={hex.cx}
-                  y={hex.cy + 8}
+                  y={hex.cy + 8.5}
                   textAnchor="middle"
                   fill={isHot ? "#C42525" : "#24160E"}
-                  fontSize="13"
+                  fontSize="13.5"
                   fontWeight="800"
                   fontFamily="Georgia, serif"
                 >
@@ -188,7 +263,7 @@ function HexBoard2DFallback({
                 </text>
                 <text
                   x={hex.cx}
-                  y={hex.cy + 16}
+                  y={hex.cy + 16.8}
                   textAnchor="middle"
                   fill={isHot ? "#C42525" : "#3E2A1D"}
                   fontSize="6"
@@ -199,14 +274,14 @@ function HexBoard2DFallback({
               </g>
             )}
 
-            {hex.hasRobber && (
+            {hasRobber && (
               <g
-                transform={`translate(${hex.cx + 18}, ${hex.cy + 14})`}
+                transform={`translate(${hex.cx + 19}, ${hex.cy + 15})`}
                 className="pointer-events-none"
               >
-                <circle r="9.5" fill="#F3DFB7" stroke="#5A4A3A" strokeWidth="1.8" />
-                <circle cy="-2.5" r="3.2" fill="#736353" />
-                <path d="M -4.5 5.5 C -4.5 0.5, 4.5 0.5, 4.5 5.5 Z" fill="#736353" />
+                <circle r="10" fill="#F3DFB7" stroke="#5A4A3A" strokeWidth="1.8" />
+                <circle cy="-2.5" r="3.4" fill="#736353" />
+                <path d="M -4.8 5.8 C -4.8 0.5, 4.8 0.5, 4.8 5.8 Z" fill="#736353" />
               </g>
             )}
           </g>
@@ -214,9 +289,14 @@ function HexBoard2DFallback({
       })}
 
       {/* Edges (Roads) */}
-      {Object.values(state.edges).map((edge) => {
+      {Object.values(state.board.edges).map((edge) => {
+        const vA = state.board.vertices[edge.vertexIds[0]];
+        const vB = state.board.vertices[edge.vertexIds[1]];
+        if (!vA || !vB) return null;
         const isValid = interactionMode === "road" && validEdgeSet.has(edge.id);
-        const ownerColor = edge.ownerId ? playerColorMap[edge.ownerId] : null;
+        const ownerColor = edge.roadOwnerId
+          ? playerColorMap[edge.roadOwnerId]
+          : null;
 
         return (
           <g
@@ -226,69 +306,70 @@ function HexBoard2DFallback({
           >
             {isValid && (
               <line
-                x1={edge.x1}
-                y1={edge.y1}
-                x2={edge.x2}
-                y2={edge.y2}
+                x1={vA.x}
+                y1={vA.y}
+                x2={vB.x}
+                y2={vB.y}
                 stroke="#38BDF8"
-                strokeWidth={12}
+                strokeWidth={13}
                 strokeLinecap="round"
                 strokeOpacity={0.28}
                 className="pointer-events-none"
               />
             )}
             <line
-              x1={edge.x1}
-              y1={edge.y1}
-              x2={edge.x2}
-              y2={edge.y2}
+              x1={vA.x}
+              y1={vA.y}
+              x2={vB.x}
+              y2={vB.y}
               stroke={ownerColor || (isValid ? "#38BDF8" : "#6B5038")}
-              strokeWidth={ownerColor ? 7 : isValid ? 4.5 : 1.5}
+              strokeWidth={ownerColor ? 7.5 : isValid ? 5 : 1.5}
               strokeLinecap="round"
               strokeDasharray={!ownerColor && isValid ? "4 3" : undefined}
-              strokeOpacity={ownerColor ? 1 : isValid ? 0.95 : 0.28}
+              strokeOpacity={ownerColor ? 1 : isValid ? 0.95 : 0.25}
             />
           </g>
         );
       })}
 
       {/* Coastal Ports */}
-      {Object.values(state.vertices)
-        .filter((v) => v.port !== null)
-        .map((v) => (
-          <g
-            key={`port-${v.id}`}
-            transform={`translate(${v.x}, ${v.y - 15})`}
-            className="pointer-events-none"
+      {state.board.ports.map((port) => (
+        <g
+          key={port.id}
+          transform={`translate(${port.x}, ${port.y})`}
+          className="pointer-events-none"
+        >
+          <rect
+            x="-19"
+            y="-9"
+            width="38"
+            height="18"
+            rx="4"
+            fill="#F8ECD0"
+            stroke="#7D5631"
+            strokeWidth="1.3"
+          />
+          <text
+            y="3.5"
+            textAnchor="middle"
+            fill="#24160E"
+            fontSize="7"
+            fontWeight="800"
           >
-            <rect
-              x="-15"
-              y="-7"
-              width="30"
-              height="14"
-              rx="4"
-              fill="#F8ECD0"
-              stroke="#7D5631"
-              strokeWidth="1.2"
-            />
-            <text
-              y="2.5"
-              textAnchor="middle"
-              fill="#24160E"
-              fontSize="6.8"
-              fontWeight="800"
-            >
-              {v.port === "3:1" ? "3:1" : "2:1"}
-            </text>
-          </g>
-        ))}
+            {port.ratio}:1{" "}
+            {port.resource === "any" ? "" : RESOURCE_SHORT_ES[port.resource]}
+          </text>
+        </g>
+      ))}
 
       {/* Vertices (Settlements & Cities) */}
-      {Object.values(state.vertices).map((vertex) => {
+      {Object.values(state.board.vertices).map((vertex) => {
         const isValidBuild =
           (interactionMode === "settlement" || interactionMode === "city") &&
           validVertexSet.has(vertex.id);
-        const ownerColor = vertex.ownerId ? playerColorMap[vertex.ownerId] : null;
+        const ownerColor = vertex.building
+          ? playerColorMap[vertex.building.playerId]
+          : null;
 
         return (
           <g
@@ -300,7 +381,7 @@ function HexBoard2DFallback({
               <circle
                 cx={vertex.x}
                 cy={vertex.y}
-                r={12}
+                r={12.5}
                 fill="#F59E0B"
                 fillOpacity={0.28}
                 stroke="#F59E0B"
@@ -309,10 +390,10 @@ function HexBoard2DFallback({
               />
             )}
 
-            {vertex.building === "settlement" && ownerColor && (
+            {vertex.building?.type === "settlement" && ownerColor && (
               <g transform={`translate(${vertex.x}, ${vertex.y})`}>
                 <polygon
-                  points="0,-9 8,-2 8,7 -8,7 -8,-2"
+                  points="0,-9.5 8.5,-2 8.5,7.5 -8.5,7.5 -8.5,-2"
                   fill={ownerColor}
                   stroke="#FAF2E1"
                   strokeWidth="1.6"
@@ -320,10 +401,10 @@ function HexBoard2DFallback({
               </g>
             )}
 
-            {vertex.building === "city" && ownerColor && (
+            {vertex.building?.type === "city" && ownerColor && (
               <g transform={`translate(${vertex.x}, ${vertex.y})`}>
                 <polygon
-                  points="-10,8 -10,-3 -3,-10 4,-3 10,-3 10,8"
+                  points="-10.5,8.5 -10.5,-3 -3,-10.5 4,-3 10.5,-3 10.5,8.5"
                   fill={ownerColor}
                   stroke="#FAF2E1"
                   strokeWidth="1.6"
@@ -336,7 +417,7 @@ function HexBoard2DFallback({
               <circle
                 cx={vertex.x}
                 cy={vertex.y}
-                r={isValidBuild ? 6.5 : 3.2}
+                r={isValidBuild ? 6.8 : 3.2}
                 fill={isValidBuild ? "#FBBF24" : "#FAF2E1"}
                 stroke={isValidBuild ? "#24160E" : "#8D7051"}
                 strokeWidth={isValidBuild ? 1.6 : 0.9}
@@ -374,6 +455,19 @@ export function HexBoard({
   const validVertexSet = useMemo(() => new Set(validVertices), [validVertices]);
   const validEdgeSet = useMemo(() => new Set(validEdges), [validEdges]);
 
+  const rollSeq = useMemo(() => {
+    for (let i = state.moveLog.length - 1; i >= 0; i--) {
+      if (state.moveLog[i].type === "ROLL_DICE") {
+        return state.moveLog[i].seq;
+      }
+    }
+    return 0;
+  }, [state.moveLog]);
+
+  const diceSum = state.lastDice
+    ? state.lastDice[0] + state.lastDice[1]
+    : null;
+
   const fallback2D = (
     <HexBoard2DFallback
       state={state}
@@ -391,7 +485,7 @@ export function HexBoard({
   return (
     <div className="overflow-hidden rounded-2xl border-2 border-[#6D4B32] bg-[#24160D] shadow-[0_18px_48px_rgba(10,5,2,0.55)]">
       {/* Walnut Tabletop Board Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#4D3321] bg-[#2C1B10] px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#4D3321] bg-[#2C1B10] px-3.5 py-2">
         <div className="flex items-center gap-2">
           <Badge variant="gold">
             {state.mode === "quick" ? "Rápido · 7 Hex" : "Clásico · 19 Hex"}
@@ -419,7 +513,7 @@ export function HexBoard({
           {!interactionMode && (
             <span className="hidden text-xs text-[#D7BE98] sm:inline">
               {viewMode === "3d"
-                ? "Arrastra para rotar el tablero · Rueda para acercar"
+                ? "Arrastra para rotar · Rueda para acercar"
                 : "Vista plana táctica 2D"}
             </span>
           )}
@@ -504,12 +598,13 @@ export function HexBoard({
         </div>
       </div>
 
-      {/* Main Board Stage */}
-      <div className="relative h-[430px] w-full sm:h-[520px]">
+      {/* Main Board Stage fitted cleanly above the fold on wide desktop */}
+      <div className="relative h-[380px] w-full sm:h-[450px] lg:h-[calc(100vh-265px)] lg:min-h-[410px] lg:max-h-[580px]">
         {viewMode === "3d" ? (
           <WebGLErrorBoundary fallback={fallback2D}>
             <Board3DSceneDynamic
               state={state}
+              rollSeq={rollSeq}
               interactionMode={interactionMode}
               validVertices={validVertices}
               validEdges={validEdges}
@@ -522,6 +617,30 @@ export function HexBoard({
           </WebGLErrorBoundary>
         ) : (
           fallback2D
+        )}
+
+        {/* Crisp Floating Dice Result HUD on Board */}
+        {state.lastDice && diceSum !== null && (
+          <div
+            data-testid="dice-hud-badge"
+            className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-xl border-2 border-[#D2B68A] bg-[#FAF2E1]/95 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+          >
+            <DieFaceMiniSvg value={state.lastDice[0]} variant="ivory" />
+            <DieFaceMiniSvg value={state.lastDice[1]} variant="amber" />
+            <div className="pl-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#7A5D44]">
+                Resultado
+              </div>
+              <div
+                className={cn(
+                  "font-display text-lg font-extrabold leading-none",
+                  diceSum === 7 ? "text-[#C42525]" : "text-[#23150D]"
+                )}
+              >
+                {diceSum}
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

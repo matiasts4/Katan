@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
+  Award,
   BrickWall,
   Castle,
   Dices,
@@ -11,17 +12,14 @@ import {
   Home,
   Mountain,
   Route,
+  Shield,
+  Sparkles,
+  Swords,
   Trees,
   Volume2,
   VolumeX,
   Wheat,
 } from "lucide-react";
-import {
-  applyAction,
-  createInitialState,
-  getBotNextAction,
-  getValidPlacements,
-} from "@/components/board/demoMockEngine";
 import { HexBoard } from "@/components/board/HexBoard";
 import { MatchLobby } from "@/components/lobby/MatchLobby";
 import { TradeModal } from "@/components/modals/TradeModal";
@@ -39,49 +37,65 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { evaluateBotAction } from "@/game/bot";
+import { applyAction, canAfford, createInitialState, getValidPlacements } from "@/game/rules";
 import {
+  ALL_RESOURCES,
   BUILD_COSTS,
+  DevCardInstance,
+  DevCardType,
   GameMode,
   GameState,
   PlayerConfig,
-  RESOURCE_LABELS_ES,
-  RESOURCES,
   Resource,
+  ResourceHand,
+  createEmptyHand,
+  totalResources,
 } from "@/game/types";
+import {
+  DEV_CARD_DESCRIPTIONS_ES,
+  DEV_CARD_LABELS_ES,
+  RESOURCE_LABELS_ES,
+} from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
 import { cn } from "@/lib/utils";
 
 const RESOURCE_CARD_STYLES: Record<
   Resource,
-  { bg: string; border: string; text: string; iconBg: string }
+  { bg: string; header: string; border: string; text: string; iconBg: string }
 > = {
   wood: {
     bg: "bg-[#E2F1E6]",
-    border: "border-[#91C4A1]",
+    header: "bg-[#236B3B]",
+    border: "border-[#83BA95]",
     text: "text-[#194D2B]",
     iconBg: "bg-[#236B3B] text-[#FAF2E1]",
   },
   brick: {
     bg: "bg-[#FAE6DF]",
-    border: "border-[#DFA28E]",
+    header: "bg-[#B6492D]",
+    border: "border-[#D8947D]",
     text: "text-[#802F17]",
     iconBg: "bg-[#B6492D] text-[#FAF2E1]",
   },
   wheat: {
     bg: "bg-[#FCF0CD]",
-    border: "border-[#E4BD63]",
+    header: "bg-[#D49B27]",
+    border: "border-[#DDB452]",
     text: "text-[#7A510A]",
     iconBg: "bg-[#D49B27] text-[#23150D]",
   },
   sheep: {
     bg: "bg-[#ECF7DF]",
-    border: "border-[#AED185]",
+    header: "bg-[#659E31]",
+    border: "border-[#A4CA79]",
     text: "text-[#3D6617]",
     iconBg: "bg-[#659E31] text-[#FAF2E1]",
   },
   ore: {
     bg: "bg-[#EAEDF2]",
-    border: "border-[#B4BCC9]",
+    header: "bg-[#5D6678]",
+    border: "border-[#A9B2C2]",
     text: "text-[#363E4D]",
     iconBg: "bg-[#5D6678] text-[#FAF2E1]",
   },
@@ -99,6 +113,21 @@ function ResourceIcon({ resource }: { resource: Resource }) {
       return <Flower2 className="h-4 w-4" />;
     case "ore":
       return <Mountain className="h-4 w-4" />;
+  }
+}
+
+function DevCardIcon({ type }: { type: DevCardType }) {
+  switch (type) {
+    case "knight":
+      return <Swords className="h-3.5 w-3.5 text-[#9A3412]" />;
+    case "road_building":
+      return <Route className="h-3.5 w-3.5 text-[#1E56B0]" />;
+    case "year_of_plenty":
+      return <Sparkles className="h-3.5 w-3.5 text-[#A16207]" />;
+    case "monopoly":
+      return <Shield className="h-3.5 w-3.5 text-[#7C2D12]" />;
+    case "victory_point":
+      return <Award className="h-3.5 w-3.5 text-[#1C5C36]" />;
   }
 }
 
@@ -121,8 +150,47 @@ function speakSpanish(text: string, enabled: boolean) {
   }
 }
 
+async function playBotVoiceLine(
+  state: GameState,
+  eventType: "turn" | "trade_proposal" | "robber" | "victory",
+  fallbackText: string,
+  enabled: boolean
+) {
+  if (!enabled) return;
+  try {
+    const bot = state.players.find((p) => p.isBot);
+    const res = await fetch("/api/bot-voice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        gameState: state,
+        eventType,
+        botPlayerId: bot?.id,
+        proposedTrade: state.activeTradeOffer ?? undefined,
+      }),
+    });
+    if (res.ok) {
+      const payload = (await res.json()) as {
+        audioBase64?: string | null;
+      };
+      if (payload.audioBase64) {
+        const audio = new Audio(`data:audio/mpeg;base64,${payload.audioBase64}`);
+        await audio.play();
+        return;
+      }
+    }
+  } catch {
+    // Fall back to Web Speech API smoothly
+  }
+  speakSpanish(fallbackText, enabled);
+}
+
 export default function HomePage() {
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [matchMeta, setMatchMeta] = useState<{
+    matchPda?: string;
+    stakeLamports?: number;
+  } | null>(null);
   const [buildMode, setBuildMode] = useState<
     "settlement" | "road" | "city" | null
   >(null);
@@ -131,137 +199,231 @@ export default function HomePage() {
   const [botQuote, setBotQuote] = useState<string>(
     "Listo para negociar trueques cuando empiece la partida."
   );
+  const [discardHand, setDiscardHand] = useState<ResourceHand>(createEmptyHand());
+  const [pendingDevCardPrompt, setPendingDevCardPrompt] = useState<{
+    card: DevCardInstance;
+    resA: Resource;
+    resB: Resource;
+  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const currentPlayer = gameState
     ? gameState.players[gameState.currentPlayerIndex]
     : null;
   const humanPlayer = gameState?.players[0] ?? null;
 
+  const isHumanTurn =
+    Boolean(gameState && currentPlayer && !currentPlayer.isBot);
+
+  const pendingHumanDiscard =
+    gameState && humanPlayer
+      ? gameState.pendingDiscards[humanPlayer.id] ?? 0
+      : 0;
+
   const interactionMode = useMemo(() => {
-    if (!gameState || !currentPlayer || currentPlayer.isBot) return null;
-    if (gameState.phase === "robber") return "robber";
-    if (gameState.phase === "setup") {
-      const valid = getValidPlacements(gameState, currentPlayer.id);
-      if (valid.vertices.length > 0) return "settlement";
-      if (valid.edges.length > 0) return "road";
-      return null;
+    if (!gameState || !currentPlayer) return null;
+
+    if (
+      gameState.phase === "playing" &&
+      gameState.subPhase === "move_robber" &&
+      !currentPlayer.isBot
+    ) {
+      return "robber" as const;
     }
-    if (gameState.phase === "main") return buildMode;
+
+    if (
+      gameState.phase === "playing" &&
+      gameState.subPhase === "road_building" &&
+      !currentPlayer.isBot
+    ) {
+      return "road" as const;
+    }
+
+    if (gameState.phase === "setup" && !currentPlayer.isBot) {
+      return gameState.setupStep?.expecting === "settlement"
+        ? ("settlement" as const)
+        : ("road" as const);
+    }
+
+    if (
+      gameState.phase === "playing" &&
+      gameState.turnPhase === "main" &&
+      gameState.subPhase === "none" &&
+      !currentPlayer.isBot
+    ) {
+      return buildMode;
+    }
+
     return null;
   }, [gameState, currentPlayer, buildMode]);
 
   const validPlacements = useMemo(() => {
-    if (!gameState || !currentPlayer) return { vertices: [], edges: [] };
+    if (!gameState || !currentPlayer) {
+      return { vertices: [], edges: [], cityVertices: [] };
+    }
     return getValidPlacements(gameState, currentPlayer.id);
   }, [gameState, currentPlayer]);
 
-  // Execute bot turns cleanly when active player is a bot
-  useEffect(() => {
-    if (!gameState || !currentPlayer?.isBot || gameState.phase === "finished") {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      const botAction = getBotNextAction(gameState);
-      if (!botAction) return;
-
-      const next = applyAction(gameState, botAction);
+  function dispatchSafe(action: Parameters<typeof applyAction>[1]) {
+    if (!gameState) return;
+    try {
+      setActionError(null);
+      const next = applyAction(gameState, action);
       setGameState(next);
+      return next;
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Acción no válida.");
+      return undefined;
+    }
+  }
 
-      let spoken: string | null = null;
-      if (botAction.type === "UPGRADE_CITY") {
-        spoken = "Mejoré mi poblado a ciudad. Estoy más cerca de ganar.";
-      } else if (
-        botAction.type === "BUILD_SETTLEMENT" &&
-        next.phase !== "setup"
-      ) {
-        spoken = "Construí un nuevo poblado en el tablero.";
-      } else if (botAction.type === "ROLL_DICE" && next.lastDice) {
-        const sum = next.lastDice[0] + next.lastDice[1];
-        spoken =
-          sum === 7
-            ? "Salió siete. Voy a mover al ladrón."
-            : `Saqué un ${sum} en los dados.`;
-      }
+  // Execute Dev B AI turns smoothly whenever an AI player holds the active turn or discard obligation
+  useEffect(() => {
+    if (!gameState || gameState.phase === "finished") return;
 
-      if (spoken) {
-        setBotQuote(spoken);
-        speakSpanish(spoken, voiceEnabled);
+    const botDiscardId = Object.keys(gameState.pendingDiscards).find((pid) => {
+      const p = gameState.players.find((pl) => pl.id === pid);
+      return p?.isBot && (gameState.pendingDiscards[pid] ?? 0) > 0;
+    });
+
+    const activePlayer = gameState.players[gameState.currentPlayerIndex];
+    const actorBotId = botDiscardId ?? (activePlayer?.isBot ? activePlayer.id : null);
+    if (!actorBotId) return;
+
+    const delay = gameState.phase === "setup" ? 320 : 620;
+    const timer = setTimeout(() => {
+      try {
+        const decision = evaluateBotAction(gameState, actorBotId);
+        const next = applyAction(gameState, decision.action);
+        setGameState(next);
+
+        if (decision.spanishLine && gameState.phase !== "setup") {
+          setBotQuote(decision.spanishLine);
+          const voiceEvent =
+            next.phase === "finished"
+              ? "victory"
+              : decision.action.type === "MOVE_ROBBER" ||
+                decision.action.type === "STEAL_RESOURCE"
+              ? "robber"
+              : "turn";
+          void playBotVoiceLine(
+            next,
+            voiceEvent,
+            decision.spanishLine,
+            voiceEnabled
+          );
+        }
+      } catch {
+        // Fallback: never freeze turn on transient bot edge state
       }
-    }, 550);
+    }, delay);
 
     return () => clearTimeout(timer);
-  }, [gameState, currentPlayer, voiceEnabled]);
+  }, [gameState, voiceEnabled]);
 
   function handleStartMatch(params: {
     mode: GameMode;
     players: PlayerConfig[];
     matchPda?: string;
     stakeLamports?: number;
-    txSignature?: string;
   }) {
-    const initial = createInitialState(params.mode, params.players, {
+    const initial = createInitialState(params.mode, params.players);
+    setGameState(initial);
+    setMatchMeta({
       matchPda: params.matchPda,
       stakeLamports: params.stakeLamports,
     });
-    setGameState(initial);
     setBuildMode(null);
+    setDiscardHand(createEmptyHand());
+    setPendingDevCardPrompt(null);
+    setActionError(null);
     const intro =
       "Partida iniciada. Coloquen sus primeros poblados y caminos.";
     setBotQuote(intro);
     speakSpanish(intro, voiceEnabled);
   }
 
-  function hasCost(
-    resources: Record<Resource, number>,
-    cost: Partial<Record<Resource, number>>
-  ): boolean {
-    return Object.entries(cost).every(
-      ([res, amt]) => resources[res as Resource] >= (amt ?? 0)
-    );
+  function handlePlayCardClick(card: DevCardInstance) {
+    if (!gameState || !humanPlayer) return;
+    if (card.type === "year_of_plenty" || card.type === "monopoly") {
+      setPendingDevCardPrompt({ card, resA: "wood", resB: "ore" });
+      return;
+    }
+    dispatchSafe({
+      type: "PLAY_DEV_CARD",
+      playerId: humanPlayer.id,
+      cardId: card.id,
+      cardType: card.type,
+    });
   }
+
+  const phaseBadge = useMemo(() => {
+    if (!gameState) return { label: "", variant: "default" as const };
+    if (gameState.phase === "setup") {
+      return { label: "Fase Inicial", variant: "ocean" as const };
+    }
+    if (gameState.phase === "finished") {
+      return { label: "Finalizada", variant: "gold" as const };
+    }
+    if (pendingHumanDiscard > 0) {
+      return { label: `Descartar (${pendingHumanDiscard})`, variant: "destructive" as const };
+    }
+    if (gameState.subPhase === "move_robber") {
+      return { label: "Mover Ladrón", variant: "destructive" as const };
+    }
+    if (gameState.subPhase === "steal_resource") {
+      return { label: "Robar Carta", variant: "destructive" as const };
+    }
+    if (gameState.subPhase === "road_building") {
+      return { label: `Caminos (${gameState.freeRoadsRemaining})`, variant: "ocean" as const };
+    }
+    if (gameState.turnPhase === "roll") {
+      return { label: "Tirar Dados", variant: "gold" as const };
+    }
+    return { label: "Construcción", variant: "forest" as const };
+  }, [gameState, pendingHumanDiscard]);
+
+  const discardSelectedCount = totalResources(discardHand);
 
   return (
     <TooltipProvider delayDuration={200}>
       <div className="min-h-screen text-[#FAF2E1]">
         {/* Artisanal Walnut Top Navigation */}
         <header className="sticky top-0 z-30 border-b border-[#543824] bg-[#21140C]/95 shadow-md backdrop-blur-md">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
+          <div className="mx-auto flex w-full max-w-[1720px] items-center justify-between gap-3 px-3 py-2 sm:px-5">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F5CF87] bg-gradient-to-br from-[#F2C675] to-[#C97A16] font-display text-lg font-extrabold text-[#1E120A] shadow-sm">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#F5CF87] bg-gradient-to-br from-[#F2C675] to-[#C97A16] font-display text-base font-extrabold text-[#1E120A] shadow-sm">
                 K
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-display text-base font-extrabold tracking-tight text-[#FAF2E1]">
-                    Katan
-                  </span>
-                  <Badge variant="gold" className="py-0 text-[10px]">
-                    Solana Devnet
-                  </Badge>
-                </div>
+              <div className="flex items-center gap-2.5">
+                <span className="font-display text-base font-extrabold tracking-tight text-[#FAF2E1]">
+                  Katan
+                </span>
+                <Badge variant="gold" className="py-0 text-[10px]">
+                  Solana Devnet
+                </Badge>
                 {gameState && (
-                  <div className="text-[11px] font-medium text-[#D8BE95]">
+                  <span className="hidden text-xs font-medium text-[#D8BE95] sm:inline">
                     {gameState.mode === "quick"
                       ? "Rápido · 5 PV"
                       : "Clásico · 10 PV"}{" "}
-                    · Turno {gameState.turn}
-                  </div>
+                    · Turno {gameState.turnNumber}
+                  </span>
                 )}
               </div>
             </div>
 
             <div className="flex items-center gap-2.5">
-              {gameState?.matchPda && (
+              {matchMeta?.matchPda && (
                 <a
-                  href={getExplorerAddressUrl(gameState.matchPda)}
+                  href={getExplorerAddressUrl(matchMeta.matchPda)}
                   target="_blank"
                   rel="noreferrer"
                   className="hidden items-center gap-1.5 rounded-lg border border-[#4D8B64] bg-[#1E442D] px-3 py-1.5 text-xs font-semibold text-[#D6F5E0] transition hover:bg-[#275A3C] sm:inline-flex"
                 >
                   Escrow:{" "}
-                  {gameState.stakeLamports
-                    ? `${lamportsToSol(gameState.stakeLamports)} SOL`
+                  {matchMeta.stakeLamports
+                    ? `${lamportsToSol(matchMeta.stakeLamports)} SOL`
                     : "Activo"}
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -287,134 +449,339 @@ export default function HomePage() {
         {!gameState ? (
           <MatchLobby onStartMatch={handleStartMatch} />
         ) : (
-          <main className="mx-auto max-w-7xl px-4 py-5">
-            <div className="grid gap-5 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-8">
+          <main className="mx-auto w-full max-w-[1720px] px-3 py-3 sm:px-5">
+            <div className="grid gap-3.5 lg:grid-cols-12">
+              {/* Wide Left Stage: 3D Board + Always-Visible Resource & Dev Cards */}
+              <div className="space-y-3 lg:col-span-9">
                 <HexBoard
                   state={gameState}
                   interactionMode={interactionMode}
                   validVertices={
                     interactionMode === "city"
-                      ? validPlacements.vertices.filter(
-                          (vid) =>
-                            gameState.vertices[vid]?.ownerId ===
-                            currentPlayer?.id
-                        )
+                      ? validPlacements.cityVertices
                       : interactionMode === "settlement"
-                      ? validPlacements.vertices.filter(
-                          (vid) => gameState.vertices[vid]?.ownerId === null
-                        )
+                      ? validPlacements.vertices
                       : []
                   }
-                  validEdges={validPlacements.edges}
+                  validEdges={
+                    interactionMode === "road" ? validPlacements.edges : []
+                  }
                   onVertexClick={(vertexId) => {
                     if (!currentPlayer) return;
                     if (interactionMode === "city") {
-                      setGameState(
-                        applyAction(gameState, {
-                          type: "UPGRADE_CITY",
-                          playerId: currentPlayer.id,
-                          vertexId,
-                        })
-                      );
+                      dispatchSafe({
+                        type: "BUILD_CITY",
+                        playerId: currentPlayer.id,
+                        vertexId,
+                      });
                       setBuildMode(null);
                     } else if (interactionMode === "settlement") {
-                      setGameState(
-                        applyAction(gameState, {
-                          type: "BUILD_SETTLEMENT",
-                          playerId: currentPlayer.id,
-                          vertexId,
-                        })
-                      );
+                      dispatchSafe({
+                        type: "BUILD_SETTLEMENT",
+                        playerId: currentPlayer.id,
+                        vertexId,
+                      });
                       setBuildMode(null);
                     }
                   }}
                   onEdgeClick={(edgeId) => {
                     if (!currentPlayer) return;
-                    setGameState(
-                      applyAction(gameState, {
-                        type: "BUILD_ROAD",
-                        playerId: currentPlayer.id,
-                        edgeId,
-                      })
-                    );
+                    dispatchSafe({
+                      type: "BUILD_ROAD",
+                      playerId: currentPlayer.id,
+                      edgeId,
+                    });
                     setBuildMode(null);
                   }}
                   onHexClick={(hexId) => {
                     if (!currentPlayer) return;
-                    setGameState(
-                      applyAction(gameState, {
-                        type: "MOVE_ROBBER",
-                        playerId: currentPlayer.id,
-                        hexId,
-                      })
-                    );
+                    dispatchSafe({
+                      type: "MOVE_ROBBER",
+                      playerId: currentPlayer.id,
+                      hexId,
+                    });
                   }}
                 />
 
-                {/* Resource Hand Card Dock */}
+                {/* Always-Visible Resource & Development Cards Tray */}
                 {humanPlayer && (
-                  <Card>
-                    <CardHeader className="pb-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <CardTitle className="text-sm uppercase tracking-wider text-[#5A402C]">
-                          Tu Mano de Recursos ({humanPlayer.name})
+                  <div className="grid gap-3 md:grid-cols-12">
+                    {/* Tactile Resource Playing Cards */}
+                    <Card
+                      data-testid="resource-cards-dock"
+                      className="md:col-span-7"
+                    >
+                      <CardHeader className="flex flex-row items-center justify-between px-4 py-2.5">
+                        <CardTitle className="text-xs font-extrabold uppercase tracking-wider text-[#5A402C]">
+                          Cartas de Recursos ({humanPlayer.name})
                         </CardTitle>
-                        {gameState.lastDice && (
-                          <Badge variant="gold" className="text-xs">
-                            <Dices className="h-3.5 w-3.5" />
-                            Dados: {gameState.lastDice[0]} +{" "}
-                            {gameState.lastDice[1]} ={" "}
-                            {gameState.lastDice[0] + gameState.lastDice[1]}
+                        <Badge variant="default">
+                          {totalResources(humanPlayer.resources)} en mano
+                        </Badge>
+                      </CardHeader>
+                      <CardContent className="px-4 pb-3 pt-0">
+                        <div className="grid grid-cols-5 gap-2">
+                          {ALL_RESOURCES.map((res) => {
+                            const style = RESOURCE_CARD_STYLES[res];
+                            const count = humanPlayer.resources[res];
+                            return (
+                              <div
+                                key={res}
+                                className={cn(
+                                  "relative flex flex-col items-center overflow-hidden rounded-xl border-2 pb-2 text-center transition-transform hover:-translate-y-0.5",
+                                  style.bg,
+                                  style.border,
+                                  count > 0
+                                    ? "shadow-[0_4px_0_rgba(62,39,20,0.25)]"
+                                    : "opacity-80"
+                                )}
+                              >
+                                <div className={cn("h-1.5 w-full", style.header)} />
+                                <div
+                                  className={cn(
+                                    "mt-1.5 flex h-6 w-6 items-center justify-center rounded-full shadow-xs",
+                                    style.iconBg
+                                  )}
+                                >
+                                  <ResourceIcon resource={res} />
+                                </div>
+                                <div
+                                  className={cn(
+                                    "mt-1 text-[11px] font-bold tracking-tight",
+                                    style.text
+                                  )}
+                                >
+                                  {RESOURCE_LABELS_ES[res]}
+                                </div>
+                                <div className="font-display text-xl font-extrabold leading-none text-[#23150D]">
+                                  {count}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </CardContent>
+                    </Card>
+
+                    {/* Development Cards Tray */}
+                    <Card
+                      data-testid="dev-cards-dock"
+                      className="md:col-span-5"
+                    >
+                      <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <CardTitle className="text-xs font-extrabold uppercase tracking-wider text-[#5A402C]">
+                            Cartas de Desarrollo
+                          </CardTitle>
+                          <Badge variant="secondary">
+                            Mazo: {gameState.devCardDeck.length}
                           </Badge>
-                        )}
-                      </div>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-5 gap-2.5">
-                        {RESOURCES.map((res) => {
-                          const style = RESOURCE_CARD_STYLES[res];
-                          return (
-                            <div
-                              key={res}
-                              className={cn(
-                                "flex flex-col items-center rounded-xl border-2 px-2 py-2.5 text-center shadow-xs transition-transform hover:-translate-y-0.5",
-                                style.bg,
-                                style.border
-                              )}
+                        </div>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="gold"
+                              className="h-7 px-2.5 text-[11px]"
+                              disabled={
+                                !isHumanTurn ||
+                                gameState.phase !== "playing" ||
+                                gameState.turnPhase !== "main" ||
+                                gameState.subPhase !== "none" ||
+                                gameState.devCardDeck.length === 0 ||
+                                !canAfford(
+                                  humanPlayer.resources,
+                                  BUILD_COSTS.dev_card
+                                )
+                              }
+                              onClick={() =>
+                                dispatchSafe({
+                                  type: "BUY_DEV_CARD",
+                                  playerId: humanPlayer.id,
+                                })
+                              }
                             >
-                              <div
-                                className={cn(
-                                  "mb-1.5 flex h-7 w-7 items-center justify-center rounded-full shadow-xs",
-                                  style.iconBg
-                                )}
-                              >
-                                <ResourceIcon resource={res} />
-                              </div>
-                              <div
-                                className={cn(
-                                  "text-[11px] font-bold tracking-tight",
-                                  style.text
-                                )}
-                              >
-                                {RESOURCE_LABELS_ES[res]}
-                              </div>
-                              <div className="mt-0.5 font-display text-2xl font-extrabold leading-none text-[#23150D]">
-                                {humanPlayer.resources[res]}
-                              </div>
+                              <Sparkles className="h-3 w-3" />
+                              Comprar (1T 1O 1Mi)
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Comprar carta de desarrollo (1 Trigo + 1 Oveja + 1 Mineral)
+                          </TooltipContent>
+                        </Tooltip>
+                      </CardHeader>
+                      <CardContent className="px-4 pb-3 pt-0">
+                        {pendingDevCardPrompt ? (
+                          <div className="space-y-2 rounded-xl border border-[#D4BC96] bg-[#F3E4C8] p-2.5 text-xs">
+                            <div className="font-bold text-[#23150D]">
+                              {DEV_CARD_LABELS_ES[pendingDevCardPrompt.card.type]}
                             </div>
-                          );
-                        })}
-                      </div>
-                    </CardContent>
-                  </Card>
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                value={pendingDevCardPrompt.resA}
+                                onChange={(e) =>
+                                  setPendingDevCardPrompt({
+                                    ...pendingDevCardPrompt,
+                                    resA: e.target.value as Resource,
+                                  })
+                                }
+                                className="rounded-md border border-[#C9AF86] bg-[#FFFDF7] px-2 py-1 text-xs font-medium text-[#23150D]"
+                              >
+                                {ALL_RESOURCES.map((r) => (
+                                  <option key={r} value={r}>
+                                    {RESOURCE_LABELS_ES[r]}
+                                  </option>
+                                ))}
+                              </select>
+                              {pendingDevCardPrompt.card.type ===
+                                "year_of_plenty" && (
+                                <select
+                                  value={pendingDevCardPrompt.resB}
+                                  onChange={(e) =>
+                                    setPendingDevCardPrompt({
+                                      ...pendingDevCardPrompt,
+                                      resB: e.target.value as Resource,
+                                    })
+                                  }
+                                  className="rounded-md border border-[#C9AF86] bg-[#FFFDF7] px-2 py-1 text-xs font-medium text-[#23150D]"
+                                >
+                                  {ALL_RESOURCES.map((r) => (
+                                    <option key={r} value={r}>
+                                      {RESOURCE_LABELS_ES[r]}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 px-2 text-[11px]"
+                                onClick={() => setPendingDevCardPrompt(null)}
+                              >
+                                Cancelar
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="gold"
+                                className="h-7 px-2.5 text-[11px]"
+                                onClick={() => {
+                                  const p = pendingDevCardPrompt;
+                                  dispatchSafe({
+                                    type: "PLAY_DEV_CARD",
+                                    playerId: humanPlayer.id,
+                                    cardId: p.card.id,
+                                    cardType: p.card.type,
+                                    resources:
+                                      p.card.type === "year_of_plenty"
+                                        ? [p.resA, p.resB]
+                                        : undefined,
+                                    resource:
+                                      p.card.type === "monopoly"
+                                        ? p.resA
+                                        : undefined,
+                                  });
+                                  setPendingDevCardPrompt(null);
+                                }}
+                              >
+                                Activar Carta
+                              </Button>
+                            </div>
+                          </div>
+                        ) : humanPlayer.devCards.length === 0 ? (
+                          <div className="flex h-[74px] flex-col justify-center rounded-xl border border-dashed border-[#CEB389] bg-[#F4E7CE]/75 px-3 py-2 text-[11px] text-[#6B503B]">
+                            <span className="font-bold text-[#3D2717]">
+                              Aún no tienes cartas de desarrollo en mano.
+                            </span>
+                            <span>
+                              Incluye Caballero, Caminos, Abundancia, Monopolio y
+                              +1 PV secreto.
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex gap-2 overflow-x-auto pb-1">
+                            {humanPlayer.devCards.map((card) => {
+                              const sameTurn =
+                                card.boughtTurn >= gameState.turnNumber;
+                              const isVp = card.type === "victory_point";
+                              const canPlay =
+                                isHumanTurn &&
+                                !card.played &&
+                                !isVp &&
+                                !sameTurn &&
+                                !gameState.devCardPlayedThisTurn &&
+                                gameState.phase === "playing" &&
+                                gameState.subPhase === "none" &&
+                                (card.type === "knight"
+                                  ? gameState.turnPhase === "roll" ||
+                                    gameState.turnPhase === "main"
+                                  : gameState.turnPhase === "main");
+
+                              return (
+                                <Tooltip key={card.id}>
+                                  <TooltipTrigger asChild>
+                                    <div
+                                      className={cn(
+                                        "flex min-w-[116px] flex-col justify-between rounded-xl border-2 px-2.5 py-2 text-left transition",
+                                        card.played
+                                          ? "border-[#D8C3A0] bg-[#EFE0C4]/60 opacity-60"
+                                          : "border-[#CFAF7A] bg-[#FFF8E8] shadow-xs"
+                                      )}
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <DevCardIcon type={card.type} />
+                                        <span className="text-[10px] font-bold text-[#7A5D44]">
+                                          {isVp
+                                            ? "+1 PV"
+                                            : card.played
+                                            ? "Usada"
+                                            : sameTurn
+                                            ? "Próx. turno"
+                                            : "Lista"}
+                                        </span>
+                                      </div>
+                                      <div className="mt-1 truncate text-[11px] font-bold text-[#23150D]">
+                                        {DEV_CARD_LABELS_ES[card.type]}
+                                      </div>
+                                      {!isVp && !card.played && (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="gold"
+                                          disabled={!canPlay}
+                                          onClick={() =>
+                                            handlePlayCardClick(card)
+                                          }
+                                          className="mt-1.5 h-6 px-2 text-[10px]"
+                                        >
+                                          Jugar
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </TooltipTrigger>
+                                  <TooltipContent>
+                                    {DEV_CARD_DESCRIPTIONS_ES[card.type]}
+                                  </TooltipContent>
+                                </Tooltip>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
                 )}
               </div>
 
-              <aside className="space-y-4 lg:col-span-4">
+              {/* Compact Right HUD Column */}
+              <aside className="space-y-3 lg:col-span-3">
                 {/* Turn, Dice & Build Controls */}
                 <Card>
-                  <CardHeader className="pb-3">
+                  <CardHeader className="px-4 py-3 pb-2">
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="text-[10px] font-bold uppercase tracking-wider text-[#7A5D44]">
@@ -428,41 +795,151 @@ export default function HomePage() {
                           {currentPlayer?.name}
                         </div>
                       </div>
-                      <Badge
-                        variant={
-                          gameState.phase === "robber"
-                            ? "destructive"
-                            : gameState.phase === "main"
-                            ? "forest"
-                            : "ocean"
-                        }
-                      >
-                        {gameState.phase === "setup" && "Fase Inicial"}
-                        {gameState.phase === "roll" && "Tirar Dados"}
-                        {gameState.phase === "main" && "Construcción"}
-                        {gameState.phase === "robber" && "Mover Ladrón"}
-                        {gameState.phase === "finished" && "Finalizada"}
+                      <Badge variant={phaseBadge.variant}>
+                        {phaseBadge.label}
                       </Badge>
                     </div>
                   </CardHeader>
 
-                  <CardContent className="space-y-3">
+                  <CardContent className="space-y-2.5 px-4 pb-3.5 pt-1">
+                    {actionError && (
+                      <div className="rounded-lg border border-[#E3A09E] bg-[#FBE6E5] px-2.5 py-1.5 text-[11px] font-medium text-[#921D1A]">
+                        {actionError}
+                      </div>
+                    )}
+
+                    {/* Discard UI when a 7 hits a hand > 7 */}
+                    {pendingHumanDiscard > 0 && humanPlayer && (
+                      <div className="space-y-2 rounded-xl border border-[#E3A09E] bg-[#FBE6E5] p-2.5 text-xs">
+                        <div className="font-bold text-[#921D1A]">
+                          Salió 7: descarta {pendingHumanDiscard} cartas (
+                          {discardSelectedCount}/{pendingHumanDiscard})
+                        </div>
+                        <div className="space-y-1">
+                          {ALL_RESOURCES.map((res) => (
+                            <div
+                              key={res}
+                              className="flex items-center justify-between text-[11px]"
+                            >
+                              <span className="font-semibold text-[#3D2516]">
+                                {RESOURCE_LABELS_ES[res]} (
+                                {humanPlayer.resources[res]})
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-5 w-5 p-0"
+                                  disabled={discardHand[res] <= 0}
+                                  onClick={() =>
+                                    setDiscardHand((h) => ({
+                                      ...h,
+                                      [res]: Math.max(0, h[res] - 1),
+                                    }))
+                                  }
+                                >
+                                  -
+                                </Button>
+                                <span className="w-4 text-center font-bold">
+                                  {discardHand[res]}
+                                </span>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-5 w-5 p-0"
+                                  disabled={
+                                    discardHand[res] >=
+                                      humanPlayer.resources[res] ||
+                                    discardSelectedCount >= pendingHumanDiscard
+                                  }
+                                  onClick={() =>
+                                    setDiscardHand((h) => ({
+                                      ...h,
+                                      [res]: h[res] + 1,
+                                    }))
+                                  }
+                                >
+                                  +
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          className="w-full"
+                          disabled={discardSelectedCount !== pendingHumanDiscard}
+                          onClick={() => {
+                            const next = dispatchSafe({
+                              type: "DISCARD_RESOURCES",
+                              playerId: humanPlayer.id,
+                              resources: discardHand,
+                            });
+                            if (next) setDiscardHand(createEmptyHand());
+                          }}
+                        >
+                          Confirmar Descarte
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Robber Steal Victim Selection */}
+                    {isHumanTurn &&
+                      gameState.subPhase === "steal_resource" &&
+                      gameState.stealCandidates.length > 0 && (
+                        <div className="space-y-1.5 rounded-xl border border-[#E3A09E] bg-[#FBE6E5] p-2.5 text-xs">
+                          <div className="font-bold text-[#921D1A]">
+                            Elige a quién robar 1 carta:
+                          </div>
+                          {gameState.stealCandidates.map((victimId) => {
+                            const victim = gameState.players.find(
+                              (p) => p.id === victimId
+                            );
+                            if (!victim) return null;
+                            return (
+                              <Button
+                                key={victimId}
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                className="w-full"
+                                onClick={() =>
+                                  currentPlayer &&
+                                  dispatchSafe({
+                                    type: "STEAL_RESOURCE",
+                                    playerId: currentPlayer.id,
+                                    victimId,
+                                  })
+                                }
+                              >
+                                Robar a {victim.name} (
+                                {totalResources(victim.resources)} cartas)
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      )}
+
                     <div className="grid grid-cols-2 gap-2">
                       <Button
                         type="button"
                         variant="gold"
                         disabled={
-                          gameState.phase !== "roll" ||
-                          Boolean(currentPlayer?.isBot)
+                          !isHumanTurn ||
+                          gameState.phase !== "playing" ||
+                          gameState.turnPhase !== "roll" ||
+                          gameState.subPhase !== "none"
                         }
                         onClick={() =>
                           currentPlayer &&
-                          setGameState(
-                            applyAction(gameState, {
-                              type: "ROLL_DICE",
-                              playerId: currentPlayer.id,
-                            })
-                          )
+                          dispatchSafe({
+                            type: "ROLL_DICE",
+                            playerId: currentPlayer.id,
+                          })
                         }
                       >
                         <Dices className="h-4 w-4" />
@@ -473,18 +950,18 @@ export default function HomePage() {
                         type="button"
                         variant="secondary"
                         disabled={
-                          gameState.phase !== "main" ||
-                          Boolean(currentPlayer?.isBot)
+                          !isHumanTurn ||
+                          gameState.phase !== "playing" ||
+                          gameState.turnPhase !== "main" ||
+                          gameState.subPhase !== "none"
                         }
                         onClick={() => {
                           if (!currentPlayer) return;
                           setBuildMode(null);
-                          setGameState(
-                            applyAction(gameState, {
-                              type: "END_TURN",
-                              playerId: currentPlayer.id,
-                            })
-                          );
+                          dispatchSafe({
+                            type: "END_TURN",
+                            playerId: currentPlayer.id,
+                          });
                         }}
                       >
                         Terminar Turno
@@ -501,18 +978,17 @@ export default function HomePage() {
                             type="button"
                             variant={buildMode === "road" ? "gold" : "secondary"}
                             disabled={
-                              gameState.phase !== "main" ||
-                              Boolean(currentPlayer?.isBot) ||
+                              !isHumanTurn ||
+                              gameState.phase !== "playing" ||
+                              gameState.turnPhase !== "main" ||
+                              gameState.subPhase !== "none" ||
                               !currentPlayer ||
-                              !hasCost(
-                                currentPlayer.resources,
-                                BUILD_COSTS.road
-                              )
+                              !canAfford(currentPlayer.resources, BUILD_COSTS.road)
                             }
                             onClick={() =>
                               setBuildMode((m) => (m === "road" ? null : "road"))
                             }
-                            className="h-auto justify-between px-3 py-2 text-xs"
+                            className="h-auto justify-between px-2.5 py-2 text-xs"
                           >
                             <span className="flex items-center gap-1.5">
                               <Route className="h-3.5 w-3.5 text-[#1E56B0]" />
@@ -536,10 +1012,12 @@ export default function HomePage() {
                               buildMode === "settlement" ? "gold" : "secondary"
                             }
                             disabled={
-                              gameState.phase !== "main" ||
-                              Boolean(currentPlayer?.isBot) ||
+                              !isHumanTurn ||
+                              gameState.phase !== "playing" ||
+                              gameState.turnPhase !== "main" ||
+                              gameState.subPhase !== "none" ||
                               !currentPlayer ||
-                              !hasCost(
+                              !canAfford(
                                 currentPlayer.resources,
                                 BUILD_COSTS.settlement
                               )
@@ -549,7 +1027,7 @@ export default function HomePage() {
                                 m === "settlement" ? null : "settlement"
                               )
                             }
-                            className="h-auto justify-between px-3 py-2 text-xs"
+                            className="h-auto justify-between px-2.5 py-2 text-xs"
                           >
                             <span className="flex items-center gap-1.5">
                               <Home className="h-3.5 w-3.5 text-[#B6492D]" />
@@ -571,18 +1049,17 @@ export default function HomePage() {
                             type="button"
                             variant={buildMode === "city" ? "gold" : "secondary"}
                             disabled={
-                              gameState.phase !== "main" ||
-                              Boolean(currentPlayer?.isBot) ||
+                              !isHumanTurn ||
+                              gameState.phase !== "playing" ||
+                              gameState.turnPhase !== "main" ||
+                              gameState.subPhase !== "none" ||
                               !currentPlayer ||
-                              !hasCost(
-                                currentPlayer.resources,
-                                BUILD_COSTS.city
-                              )
+                              !canAfford(currentPlayer.resources, BUILD_COSTS.city)
                             }
                             onClick={() =>
                               setBuildMode((m) => (m === "city" ? null : "city"))
                             }
-                            className="h-auto justify-between px-3 py-2 text-xs"
+                            className="h-auto justify-between px-2.5 py-2 text-xs"
                           >
                             <span className="flex items-center gap-1.5">
                               <Castle className="h-3.5 w-3.5 text-[#236B42]" />
@@ -604,18 +1081,20 @@ export default function HomePage() {
                             type="button"
                             variant="outline"
                             disabled={
-                              gameState.phase !== "main" ||
-                              Boolean(currentPlayer?.isBot)
+                              !isHumanTurn ||
+                              gameState.phase !== "playing" ||
+                              gameState.turnPhase !== "main" ||
+                              gameState.subPhase !== "none"
                             }
                             onClick={() => setShowTradeModal(true)}
-                            className="h-auto justify-center gap-1.5 px-3 py-2 text-xs font-bold"
+                            className="h-auto justify-center gap-1.5 px-2.5 py-2 text-xs font-bold"
                           >
                             <ArrowLeftRight className="h-3.5 w-3.5 text-[#C97A16]" />
                             Comerciar
                           </Button>
                         </TooltipTrigger>
                         <TooltipContent>
-                          Banco 4:1 o trueque directo sellado en Solana
+                          Puertos 2:1 / 3:1, Banco 4:1 o trueque en Solana
                         </TooltipContent>
                       </Tooltip>
                     </div>
@@ -624,7 +1103,7 @@ export default function HomePage() {
 
                 {/* AI Voice Copilot Card */}
                 <Card className="border-[#8EC7DF] bg-[#F4F8FB]">
-                  <CardHeader className="pb-2">
+                  <CardHeader className="px-4 py-2.5 pb-1.5">
                     <div className="flex items-center justify-between">
                       <Badge variant="ocean">
                         Rival IA por Voz · ElevenLabs
@@ -635,18 +1114,18 @@ export default function HomePage() {
                         variant="ghost"
                         onClick={() => setVoiceEnabled((v) => !v)}
                         title={voiceEnabled ? "Silenciar voz" : "Activar voz"}
-                        className="h-7 w-7"
+                        className="h-6 w-6"
                       >
                         {voiceEnabled ? (
-                          <Volume2 className="h-4 w-4 text-[#1E56B0]" />
+                          <Volume2 className="h-3.5 w-3.5 text-[#1E56B0]" />
                         ) : (
-                          <VolumeX className="h-4 w-4 text-[#7A6A5B]" />
+                          <VolumeX className="h-3.5 w-3.5 text-[#7A6A5B]" />
                         )}
                       </Button>
                     </div>
                   </CardHeader>
-                  <CardContent>
-                    <p className="rounded-lg border border-[#CFE3EE] bg-white/80 px-3 py-2 text-xs italic leading-relaxed text-[#253B4B]">
+                  <CardContent className="px-4 pb-3 pt-0">
+                    <p className="rounded-lg border border-[#CFE3EE] bg-white/85 px-2.5 py-2 text-xs italic leading-relaxed text-[#253B4B]">
                       &ldquo;{botQuote}&rdquo;
                     </p>
                   </CardContent>
@@ -654,29 +1133,44 @@ export default function HomePage() {
 
                 {/* Scoreboard */}
                 <Card>
-                  <CardHeader className="pb-2">
+                  <CardHeader className="px-4 py-2.5 pb-1.5">
                     <CardTitle className="text-xs uppercase tracking-wider text-[#5A402C]">
-                      Marcador (Meta: {gameState.targetVp} PV)
+                      Marcador (Meta: {gameState.victoryTarget} PV)
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-3">
+                  <CardContent className="space-y-2.5 px-4 pb-3.5 pt-0">
                     {gameState.players.map((p) => {
+                      const shownVp = p.isBot
+                        ? p.victoryPoints
+                        : p.totalVictoryPoints;
                       const pct = Math.min(
                         100,
-                        Math.round((p.victoryPoints / gameState.targetVp) * 100)
+                        Math.round((shownVp / gameState.victoryTarget) * 100)
                       );
+                      const hasRoad = gameState.longestRoadHolderId === p.id;
+                      const hasArmy = gameState.largestArmyHolderId === p.id;
                       return (
                         <div key={p.id}>
-                          <div className="mb-1.5 flex items-center justify-between text-xs">
-                            <span className="flex items-center gap-2 font-bold text-[#23150D]">
+                          <div className="mb-1 flex items-center justify-between gap-1 text-xs">
+                            <span className="flex items-center gap-1.5 font-bold text-[#23150D]">
                               <span
-                                className="inline-block h-3 w-3 rounded-full border border-black/15"
+                                className="inline-block h-2.5 w-2.5 rounded-full border border-black/15"
                                 style={{ backgroundColor: p.color }}
                               />
-                              {p.name}
+                              <span className="truncate">{p.name}</span>
+                              {hasRoad && (
+                                <Badge variant="ocean" className="px-1.5 py-0 text-[9px]">
+                                  Ruta +2
+                                </Badge>
+                              )}
+                              {hasArmy && (
+                                <Badge variant="clay" className="px-1.5 py-0 text-[9px]">
+                                  Ejército +2
+                                </Badge>
+                              )}
                             </span>
-                            <Badge variant="gold">
-                              {p.victoryPoints} / {gameState.targetVp} PV
+                            <Badge variant="gold" className="shrink-0">
+                              {shownVp} / {gameState.victoryTarget} PV
                             </Badge>
                           </div>
                           <Progress value={pct} indicatorColor={p.color} />
@@ -688,25 +1182,30 @@ export default function HomePage() {
 
                 {/* Activity Log */}
                 <Card>
-                  <CardHeader className="pb-2">
+                  <CardHeader className="px-4 py-2.5 pb-1.5">
                     <CardTitle className="text-xs uppercase tracking-wider text-[#5A402C]">
                       Bitácora de Partida
                     </CardTitle>
                   </CardHeader>
-                  <CardContent>
-                    <ScrollArea className="h-40">
-                      <div className="space-y-1.5 text-xs">
-                        {gameState.log.map((entry) => (
-                          <div
-                            key={entry.id}
-                            className="rounded-lg border border-[#E2CDA7] bg-[#F3E4C8] px-2.5 py-1.5 text-[#3D291A]"
-                          >
-                            <span className="font-bold text-[#1E120A]">
-                              {entry.actorName}:
-                            </span>{" "}
-                            {entry.message}
-                          </div>
-                        ))}
+                  <CardContent className="px-4 pb-3.5 pt-0">
+                    <ScrollArea className="h-32">
+                      <div className="space-y-1.5 text-[11px]">
+                        {[...gameState.moveLog].reverse().map((entry) => {
+                          const actor = gameState.players.find(
+                            (p) => p.id === entry.playerId
+                          );
+                          return (
+                            <div
+                              key={entry.seq}
+                              className="rounded-lg border border-[#E2CDA7] bg-[#F3E4C8] px-2.5 py-1.5 text-[#3D291A]"
+                            >
+                              <span className="font-bold text-[#1E120A]">
+                                {actor?.name ?? entry.playerId}:
+                              </span>{" "}
+                              {entry.summary}
+                            </div>
+                          );
+                        })}
                       </div>
                     </ScrollArea>
                   </CardContent>
@@ -720,40 +1219,57 @@ export default function HomePage() {
           <TradeModal
             state={gameState}
             playerId={currentPlayer.id}
+            matchPda={matchMeta?.matchPda}
             onClose={() => setShowTradeModal(false)}
-            onBankTrade={(give, want) =>
-              setGameState(
-                applyAction(gameState, {
-                  type: "BANK_TRADE",
-                  playerId: currentPlayer.id,
-                  giveResource: give,
-                  wantResource: want,
-                })
-              )
+            onBankTrade={(giveResource, giveAmount, receiveResource) =>
+              dispatchSafe({
+                type: "BANK_TRADE",
+                playerId: currentPlayer.id,
+                giveResource,
+                giveAmount,
+                receiveResource,
+                receiveAmount: 1,
+              })
             }
             onSealedTrade={(
               giveResource,
               giveAmount,
               wantResource,
               wantAmount,
-              tradePda
+              tradePda,
+              txSignature
             ) => {
-              setGameState(
-                applyAction(gameState, {
-                  type: "PROPOSE_TRADE",
-                  playerId: currentPlayer.id,
-                  giveResource,
-                  giveAmount,
-                  wantResource,
-                  wantAmount,
-                  onChainTradePda: tradePda,
-                })
-              );
-              const msg = tradePda
-                ? "Trueque aceptado y sellado en Solana Devnet."
-                : "Trueque ejecutado entre jugadores.";
-              setBotQuote(msg);
-              speakSpanish(msg, voiceEnabled);
+              const nextAfterPropose = dispatchSafe({
+                type: "PROPOSE_TRADE",
+                playerId: currentPlayer.id,
+                targetPlayerId: null,
+                give: { [giveResource]: giveAmount },
+                receive: { [wantResource]: wantAmount },
+                solanaTradePda: tradePda,
+                txSignature,
+              });
+              const bot = gameState.players.find((p) => p.isBot);
+              if (nextAfterPropose && bot) {
+                try {
+                  const botDecision = evaluateBotAction(nextAfterPropose, bot.id);
+                  const afterBot = applyAction(
+                    nextAfterPropose,
+                    botDecision.action
+                  );
+                  setGameState(afterBot);
+                  if (botDecision.spanishLine) {
+                    setBotQuote(botDecision.spanishLine);
+                    void playBotVoiceLine(
+                      afterBot,
+                      "trade_proposal",
+                      botDecision.spanishLine,
+                      voiceEnabled
+                    );
+                  }
+                } catch {
+                  // Offer remains open if bot skips response
+                }
+              }
             }}
           />
         )}
@@ -761,8 +1277,11 @@ export default function HomePage() {
         {gameState?.phase === "finished" && (
           <VictoryModal
             state={gameState}
+            matchPda={matchMeta?.matchPda}
+            stakeLamports={matchMeta?.stakeLamports}
             onRestart={() => {
               setGameState(null);
+              setMatchMeta(null);
               setBuildMode(null);
             }}
           />

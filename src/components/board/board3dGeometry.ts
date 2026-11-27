@@ -1,10 +1,6 @@
-import { Edge, Vertex } from "@/game/types";
+import { HEX_SIZE, PortNode, VertexNode } from "@/game/types";
 
-/**
- * Matches HEX_RADIUS = 56 in demoMockEngine/engine coordinates so each hex tile
- * has circumradius 1.0 in Three.js world space.
- */
-export const WORLD_SCALE = 1 / 56;
+export const DEFAULT_HEX_SIZE = HEX_SIZE;
 
 export interface RoadTransform {
   x: number;
@@ -13,14 +9,17 @@ export interface RoadTransform {
   rotationY: number;
 }
 
-export interface PortTransform {
-  vertexX: number;
-  vertexZ: number;
-  pierX: number;
-  pierZ: number;
+export interface PortPierSegment {
+  x: number;
+  z: number;
+  length: number;
+  rotationY: number;
+}
+
+export interface Port3DTransform {
   dockX: number;
   dockZ: number;
-  rotationY: number;
+  piers: PortPierSegment[];
 }
 
 export interface TilePropOffset {
@@ -30,15 +29,65 @@ export interface TilePropOffset {
   rotationY: number;
 }
 
-/** Converts 2D SVG/board `(x, y)` coordinates into Three.js `[X, Z]` world units. */
-export function toWorldXZ(x: number, y: number): [number, number] {
-  return [x * WORLD_SCALE, y * WORLD_SCALE];
+export type DieFaceValue = 1 | 2 | 3 | 4 | 5 | 6;
+
+/**
+ * BoxGeometry material group order in Three.js is:
+ * [0:+X, 1:-X, 2:+Y, 3:-Y, 4:+Z, 5:-Z].
+ * We assign die faces [3, 4, 1, 6, 2, 5] so opposite faces always sum to 7.
+ */
+export const DIE_BOX_FACES: readonly DieFaceValue[] = [3, 4, 1, 6, 2, 5];
+
+export const DIE_FACE_NORMALS: Record<
+  DieFaceValue,
+  readonly [number, number, number]
+> = {
+  1: [0, 1, 0],
+  6: [0, -1, 0],
+  3: [1, 0, 0],
+  4: [-1, 0, 0],
+  2: [0, 0, 1],
+  5: [0, 0, -1],
+};
+
+/** Returns `[rx, ry, rz]` Euler angles that orient `face` straight up (+Y). */
+export function getDieFaceEuler(
+  face: DieFaceValue
+): readonly [number, number, number] {
+  switch (face) {
+    case 1:
+      return [0, 0, 0];
+    case 6:
+      return [Math.PI, 0, 0];
+    case 3:
+      return [0, 0, Math.PI / 2];
+    case 4:
+      return [0, 0, -Math.PI / 2];
+    case 2:
+      return [-Math.PI / 2, 0, 0];
+    case 5:
+      return [Math.PI / 2, 0, 0];
+  }
+}
+
+/** Converts 2D pixel coordinates into Three.js `[X, Z]` world units scaled by `1 / hexSize`. */
+export function toWorldXZ(
+  x: number,
+  y: number,
+  hexSize: number = DEFAULT_HEX_SIZE
+): [number, number] {
+  const scale = 1 / hexSize;
+  return [x * scale, y * scale];
 }
 
 /** Computes midpoint, length, and Y-axis orientation for a 3D road bar between two vertices. */
-export function computeRoadTransform(edge: Edge): RoadTransform {
-  const [x1, z1] = toWorldXZ(edge.x1, edge.y1);
-  const [x2, z2] = toWorldXZ(edge.x2, edge.y2);
+export function computeEdgeRoadTransform(
+  vA: VertexNode,
+  vB: VertexNode,
+  hexSize: number = DEFAULT_HEX_SIZE
+): RoadTransform {
+  const [x1, z1] = toWorldXZ(vA.x, vA.y, hexSize);
+  const [x2, z2] = toWorldXZ(vB.x, vB.y, hexSize);
   const dx = x2 - x1;
   const dz = z2 - z1;
   return {
@@ -49,27 +98,35 @@ export function computeRoadTransform(edge: Edge): RoadTransform {
   };
 }
 
-/** Projects a coastal port dock outward from the board origin past its shoreline vertex. */
-export function computePortTransform(vertex: Vertex): PortTransform {
-  const [vx, vz] = toWorldXZ(vertex.x, vertex.y);
-  const dist = Math.hypot(vx, vz);
-  const nx = dist > 1e-4 ? vx / dist : 0;
-  const nz = dist > 1e-4 ? vz / dist : 1;
-  const dockOffset = 0.44;
-  return {
-    vertexX: vx,
-    vertexZ: vz,
-    pierX: vx + nx * (dockOffset * 0.46),
-    pierZ: vz + nz * (dockOffset * 0.46),
-    dockX: vx + nx * dockOffset,
-    dockZ: vz + nz * dockOffset,
-    rotationY: -Math.atan2(nz, nx),
-  };
+/** Converts Dev B's coastal `PortNode` and adjacent vertices into 3D harbor pier & sign transforms. */
+export function computePort3DTransform(
+  port: PortNode,
+  vertices: Record<string, VertexNode>,
+  hexSize: number = DEFAULT_HEX_SIZE
+): Port3DTransform {
+  const [dockX, dockZ] = toWorldXZ(port.x, port.y, hexSize);
+  const piers: PortPierSegment[] = [];
+
+  for (const vid of port.vertexIds) {
+    const v = vertices[vid];
+    if (!v) continue;
+    const [vx, vz] = toWorldXZ(v.x, v.y, hexSize);
+    const dx = dockX - vx;
+    const dz = dockZ - vz;
+    piers.push({
+      x: (vx + dockX) / 2,
+      z: (vz + dockZ) / 2,
+      length: Math.hypot(dx, dz),
+      rotationY: -Math.atan2(dz, dx),
+    });
+  }
+
+  return { dockX, dockZ, piers };
 }
 
 /**
  * Generates deterministic peripheral offsets `(dx, dz)` inside a hex tile (`r` in 0.48..0.72)
- * so miniature 3D landmarks decorate the outer perimeter while keeping the central number disc clear.
+ * so miniature 3D landmarks decorate the outer margin while leaving the central number disc clear.
  */
 export function getTilePropPositions(
   q: number,

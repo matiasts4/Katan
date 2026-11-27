@@ -1,94 +1,100 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { Edge, Vertex } from "@/game/types";
+import { PortNode, VertexNode } from "@/game/types";
 import {
-  WORLD_SCALE,
-  computePortTransform,
-  computeRoadTransform,
+  DIE_FACE_NORMALS,
+  computeEdgeRoadTransform,
+  computePort3DTransform,
+  getDieFaceEuler,
   getTilePropPositions,
   toWorldXZ,
 } from "../board3dGeometry";
 
 describe("board3dGeometry", () => {
-  it("converts 2D board pixel coordinates into Three.js world XZ coordinates", () => {
-    expect(WORLD_SCALE).toBeCloseTo(1 / 56, 6);
-    const [xRight, zRight] = toWorldXZ(56, 0);
+  it("converts 2D pixel coordinates dynamically using hexSize into Three.js world XZ coordinates", () => {
+    const [xRight, zRight] = toWorldXZ(60, 0, 60);
     expect(xRight).toBeCloseTo(1, 5);
     expect(zRight).toBeCloseTo(0, 5);
 
-    const [xDown, zDown] = toWorldXZ(0, 56);
+    const [xDown, zDown] = toWorldXZ(0, 60, 60);
     expect(xDown).toBeCloseTo(0, 5);
     expect(zDown).toBeCloseTo(1, 5);
+
+    const [scaledX, scaledZ] = toWorldXZ(28, -56, 56);
+    expect(scaledX).toBeCloseTo(0.5, 5);
+    expect(scaledZ).toBeCloseTo(-1, 5);
   });
 
-  it("computes midpoint, length, and rotationY for horizontal, vertical, and diagonal roads", () => {
-    const horizontal: Edge = {
-      id: "e_h",
-      vA: "a",
-      vB: "b",
-      x1: 0,
-      y1: 0,
-      x2: 56,
-      y2: 0,
-      ownerId: null,
+  it("computes midpoint, length, and rotationY from Dev B VertexNode endpoints", () => {
+    const vO: VertexNode = {
+      id: "v0",
+      x: 0,
+      y: 0,
+      adjacentVertexIds: [],
+      adjacentEdgeIds: [],
+      adjacentHexIds: [],
+      portId: null,
+      building: null,
     };
-    const hRes = computeRoadTransform(horizontal);
+    const vRight: VertexNode = { ...vO, id: "v1", x: 60, y: 0 };
+    const hRes = computeEdgeRoadTransform(vO, vRight, 60);
     expect(hRes.x).toBeCloseTo(0.5, 5);
     expect(hRes.z).toBeCloseTo(0, 5);
     expect(hRes.length).toBeCloseTo(1, 5);
     expect(hRes.rotationY).toBeCloseTo(0, 5);
 
-    const vertical: Edge = {
-      id: "e_v",
-      vA: "a",
-      vB: "b",
-      x1: 0,
-      y1: 0,
-      x2: 0,
-      y2: 56,
-      ownerId: null,
-    };
-    const vRes = computeRoadTransform(vertical);
+    const vDown: VertexNode = { ...vO, id: "v2", x: 0, y: 60 };
+    const vRes = computeEdgeRoadTransform(vO, vDown, 60);
     expect(vRes.x).toBeCloseTo(0, 5);
     expect(vRes.z).toBeCloseTo(0.5, 5);
     expect(vRes.length).toBeCloseTo(1, 5);
     expect(vRes.rotationY).toBeCloseTo(-Math.PI / 2, 5);
 
-    const diagonal: Edge = {
-      id: "e_d",
-      vA: "a",
-      vB: "b",
-      x1: 0,
-      y1: 0,
-      x2: 28,
-      y2: 48.497,
-      ownerId: null,
-    };
-    const dRes = computeRoadTransform(diagonal);
+    const vDiag: VertexNode = { ...vO, id: "v3", x: 30, y: 51.9615 };
+    const dRes = computeEdgeRoadTransform(vO, vDiag, 60);
     expect(dRes.length).toBeCloseTo(1, 3);
-    expect(dRes.rotationY).toBeCloseTo(-Math.atan2(48.497 / 56, 28 / 56), 4);
+    expect(dRes.rotationY).toBeCloseTo(-Math.atan2(51.9615 / 60, 0.5), 4);
   });
 
-  it("projects coastal port docks outward away from board origin without overlapping hexes", () => {
-    const coastalVertex: Vertex = {
-      id: "v_coast",
-      x: 112,
-      y: 0,
-      adjacentHexIds: ["h_1_0"],
-      adjacentVertexIds: [],
-      adjacentEdgeIds: [],
-      ownerId: null,
+  it("projects Dev B PortNode positions cleanly outside island vertices", () => {
+    const vA: VertexNode = {
+      id: "vA",
+      x: 103.92,
+      y: -30,
+      adjacentVertexIds: ["vB"],
+      adjacentEdgeIds: ["e1"],
+      adjacentHexIds: [],
+      portId: "port:0",
       building: null,
-      port: "3:1",
+    };
+    const vB: VertexNode = {
+      id: "vB",
+      x: 103.92,
+      y: 30,
+      adjacentVertexIds: ["vA"],
+      adjacentEdgeIds: ["e1"],
+      adjacentHexIds: [],
+      portId: "port:0",
+      building: null,
+    };
+    const port: PortNode = {
+      id: "port:0",
+      edgeId: "e1",
+      vertexIds: ["vA", "vB"],
+      resource: "any",
+      ratio: 3,
+      x: 132,
+      y: 0,
+      angle: 0,
     };
 
-    const [vx, vz] = toWorldXZ(coastalVertex.x, coastalVertex.y);
-    const port = computePortTransform(coastalVertex);
-    const vertexRadius = Math.hypot(vx, vz);
-    const dockRadius = Math.hypot(port.dockX, port.dockZ);
-
-    expect(dockRadius).toBeGreaterThan(vertexRadius);
-    expect(port.dockX).toBeGreaterThan(vx);
-    expect(port.dockZ).toBeCloseTo(0, 5);
+    const tr = computePort3DTransform(port, { vA, vB }, 60);
+    expect(tr.dockX).toBeCloseTo(132 / 60, 4);
+    expect(tr.dockZ).toBeCloseTo(0, 5);
+    expect(tr.piers).toHaveLength(2);
+    expect(Math.hypot(tr.dockX, tr.dockZ)).toBeGreaterThan(
+      Math.hypot(vA.x / 60, vA.y / 60)
+    );
   });
 
   it("keeps deterministic tile prop positions outside the central number token zone", () => {
@@ -98,6 +104,18 @@ describe("board3dGeometry", () => {
       const dist = Math.hypot(p.dx, p.dz);
       expect(dist).toBeGreaterThanOrEqual(0.45);
       expect(dist).toBeLessThanOrEqual(0.78);
+    }
+  });
+
+  it("aligns every die face (1..6) upward to +Y when rotated by getDieFaceEuler", () => {
+    for (const face of [1, 2, 3, 4, 5, 6] as const) {
+      const normal = new THREE.Vector3(...DIE_FACE_NORMALS[face]);
+      const [rx, ry, rz] = getDieFaceEuler(face);
+      normal.applyEuler(new THREE.Euler(rx, ry, rz, "XYZ"));
+
+      expect(normal.x).toBeCloseTo(0, 5);
+      expect(normal.y).toBeCloseTo(1, 5);
+      expect(normal.z).toBeCloseTo(0, 5);
     }
   });
 });
