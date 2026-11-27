@@ -21,9 +21,10 @@ interface BuildCardDeckProps {
   validSettlementSpots: number;
   validCitySpots: number;
   buildMode: "settlement" | "road" | "city" | null;
+  variant?: "dock" | "popover";
   onSelectBuildMode: (mode: "road" | "settlement" | "city") => void;
   onBuyDevCard: () => void;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 const COST_CHIP_TONES: Record<Resource, string> = {
@@ -49,36 +50,44 @@ const BUILD_CARD_THEMES: Record<
     rim: "border-[#99C5F5]",
     medallionBg: "bg-[#E8F3FF]",
     title: "Camino",
-    fanDeg: -2.2,
+    fanDeg: -1.8,
   },
   settlement: {
     surface: "from-[#C85936] via-[#9E3D22] to-[#742814]",
     rim: "border-[#F0B7A4]",
     medallionBg: "bg-[#FDF0EB]",
     title: "Poblado",
-    fanDeg: -0.7,
+    fanDeg: -0.6,
   },
   city: {
     surface: "from-[#2C7847] via-[#1F5A34] to-[#143D23]",
     rim: "border-[#9BD6AF]",
     medallionBg: "bg-[#E9F7EE]",
     title: "Ciudad",
-    fanDeg: 0.7,
+    fanDeg: 0.6,
   },
   dev_card: {
     surface: "from-[#2A3F68] via-[#1B2B4B] to-[#111B33]",
     rim: "border-[#E5B85B]",
     medallionBg: "bg-[#192845]",
     title: "Desarrollo",
-    fanDeg: 2.2,
+    fanDeg: 1.8,
   },
 };
 
-function BuildCardArtwork({ kind }: { kind: BuildCardKind }) {
+function BuildCardArtwork({
+  kind,
+  compact,
+}: {
+  kind: BuildCardKind;
+  compact: boolean;
+}) {
+  const iconClass = compact ? "h-8 w-8 sm:h-9 sm:w-9" : "h-11 w-11";
+
   switch (kind) {
     case "road":
       return (
-        <svg viewBox="0 0 64 64" className="h-11 w-11" aria-hidden="true">
+        <svg viewBox="0 0 64 64" className={iconClass} aria-hidden="true">
           <path
             d="M10 52 C18 39, 28 36, 34 28 C40 20, 44 13, 54 10"
             stroke="#5D412C"
@@ -102,7 +111,7 @@ function BuildCardArtwork({ kind }: { kind: BuildCardKind }) {
       );
     case "settlement":
       return (
-        <svg viewBox="0 0 64 64" className="h-11 w-11" aria-hidden="true">
+        <svg viewBox="0 0 64 64" className={iconClass} aria-hidden="true">
           <ellipse cx="32" cy="52" rx="22" ry="5.5" fill="#C9A87C" />
           <rect x="41" y="13" width="6" height="14" rx="1.5" fill="#8C3E24" />
           <path
@@ -147,7 +156,7 @@ function BuildCardArtwork({ kind }: { kind: BuildCardKind }) {
       );
     case "city":
       return (
-        <svg viewBox="0 0 64 64" className="h-11 w-11" aria-hidden="true">
+        <svg viewBox="0 0 64 64" className={iconClass} aria-hidden="true">
           <ellipse cx="32" cy="53" rx="24" ry="5.5" fill="#9BB3A2" />
           <rect
             x="15"
@@ -196,7 +205,7 @@ function BuildCardArtwork({ kind }: { kind: BuildCardKind }) {
       );
     case "dev_card":
       return (
-        <svg viewBox="0 0 64 64" className="h-11 w-11" aria-hidden="true">
+        <svg viewBox="0 0 64 64" className={iconClass} aria-hidden="true">
           <rect
             x="16"
             y="11"
@@ -231,8 +240,8 @@ function BuildCardArtwork({ kind }: { kind: BuildCardKind }) {
 }
 
 /**
- * Collectible card tray showing clearly lit ("encendidas") truly buildable options vs
- * dimmed matte ("apagadas") locked options with exact block reasons.
+ * Always-visible bottom-right (or floating) collectible build cards showing truly
+ * buildable ("encendidas") options vs locked ("apagadas") options with clear reasons.
  */
 export function BuildCardDeck({
   player,
@@ -244,10 +253,13 @@ export function BuildCardDeck({
   validSettlementSpots,
   validCitySpots,
   buildMode,
+  variant = "dock",
   onSelectBuildMode,
   onBuyDevCard,
   onClose,
 }: BuildCardDeckProps) {
+  const isDock = variant === "dock";
+
   const statuses = evaluateBuildOptions({
     player,
     isHumanTurn,
@@ -272,14 +284,14 @@ export function BuildCardDeck({
     {
       kind: "road",
       cost: BUILD_COSTS.road,
-      stockLabel: `Quedan ${statuses.road.remaining}`,
+      stockLabel: `×${statuses.road.remaining}`,
       selected: buildMode === "road",
       onClick: () => onSelectBuildMode("road"),
     },
     {
       kind: "settlement",
       cost: BUILD_COSTS.settlement,
-      stockLabel: `Quedan ${statuses.settlement.remaining}`,
+      stockLabel: `×${statuses.settlement.remaining}`,
       vpTag: "+1 PV",
       selected: buildMode === "settlement",
       onClick: () => onSelectBuildMode("settlement"),
@@ -287,7 +299,7 @@ export function BuildCardDeck({
     {
       kind: "city",
       cost: BUILD_COSTS.city,
-      stockLabel: `Quedan ${statuses.city.remaining}`,
+      stockLabel: `×${statuses.city.remaining}`,
       vpTag: "+2 PV",
       selected: buildMode === "city",
       onClick: () => onSelectBuildMode("city"),
@@ -295,8 +307,8 @@ export function BuildCardDeck({
     {
       kind: "dev_card",
       cost: BUILD_COSTS.dev_card,
-      stockLabel: `Mazo: ${statuses.dev_card.remaining}`,
-      vpTag: "Sorpresa",
+      stockLabel: `×${statuses.dev_card.remaining}`,
+      vpTag: "Carta",
       selected: false,
       onClick: onBuyDevCard,
     },
@@ -304,51 +316,77 @@ export function BuildCardDeck({
 
   return (
     <div
-      data-testid="build-popover"
-      className="pointer-events-auto absolute bottom-[148px] right-[84px] z-30 max-w-[calc(100vw-100px)] rounded-2xl border-2 border-[#DDA842] bg-[#24160D]/95 p-3 shadow-[0_24px_60px_rgba(8,4,1,0.78)] backdrop-blur-md"
+      data-testid={isDock ? "build-dock" : "build-popover"}
+      aria-label="Cartas de construcción"
+      className={cn(
+        "pointer-events-auto border-2 backdrop-blur-md",
+        isDock
+          ? "shrink-0 rounded-2xl border-[#B3863C]/90 bg-[#21130B]/92 px-2.5 pb-2 pt-1.5 shadow-[0_14px_34px_rgba(8,4,1,0.72)]"
+          : "absolute bottom-[148px] right-[84px] z-30 max-w-[calc(100vw-100px)] rounded-2xl border-[#DDA842] bg-[#24160D]/95 p-3 shadow-[0_24px_60px_rgba(8,4,1,0.78)]"
+      )}
     >
-      <div className="mb-2.5 flex items-center justify-between gap-4 px-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <div>
-            <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[#FCD34D]">
-              Cartas de Construcción
-            </div>
-            <div className="text-[10px] font-medium text-[#E5CFA8]">
-              {canMainAct
-                ? "Iluminadas = listas para jugar · Apagadas = bloqueadas"
-                : "Tira los dados para desbloquear construcciones"}
-            </div>
-          </div>
+      {/* Compact Header Strip */}
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2 px-0.5",
+          isDock ? "mb-1.5" : "mb-2.5 gap-4"
+        )}
+      >
+        <div className="flex items-center gap-2">
+          <span className="font-display text-[10px] font-extrabold uppercase tracking-wider text-[#FCD34D]">
+            {isDock ? "Construir" : "Cartas de Construcción"}
+          </span>
+          {buildMode && (
+            <button
+              type="button"
+              onClick={() => onSelectBuildMode(buildMode)}
+              className="rounded-full border border-[#F5C156]/70 bg-[#4A2910] px-2 py-0.5 text-[9px] font-bold text-[#FDE68A] hover:bg-[#613616]"
+            >
+              Cancelar
+            </button>
+          )}
+        </div>
 
+        <div className="flex items-center gap-1.5">
           <span
             data-testid="build-deck-available-summary"
             className={cn(
-              "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold",
+              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-extrabold",
               buildableCount > 0
                 ? "border-[#86EFAC]/75 bg-[#1C5C36] text-[#ECFDF5]"
                 : "border-[#635042] bg-[#18100B] text-[#A89684]"
             )}
           >
-            {buildableCount > 0 && <Sparkles className="h-3 w-3 text-[#FDE68A]" />}
+            {buildableCount > 0 && (
+              <Sparkles className="h-2.5 w-2.5 text-[#FDE68A]" />
+            )}
             {buildableCount === 0
-              ? "Ninguna disponible"
+              ? "Ninguna lista"
               : buildableCount === 1
               ? "1 disponible"
               : `${buildableCount} disponibles`}
           </span>
-        </div>
 
-        <button
-          type="button"
-          aria-label="Cerrar menú construir"
-          onClick={onClose}
-          className="rounded-lg border border-[#7D5A36] bg-[#362114] p-1 text-[#EAD5B2] transition hover:bg-[#4B2F1D]"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+          {!isDock && onClose && (
+            <button
+              type="button"
+              aria-label="Cerrar menú construir"
+              onClick={onClose}
+              className="rounded-lg border border-[#7D5A36] bg-[#362114] p-1 text-[#EAD5B2] transition hover:bg-[#4B2F1D]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-end justify-center gap-2 sm:flex-nowrap sm:gap-2.5">
+      {/* Horizontal Fan of 4 Build Cards */}
+      <div
+        className={cn(
+          "flex items-end justify-center",
+          isDock ? "gap-1.5 sm:gap-2" : "flex-wrap gap-2 sm:flex-nowrap sm:gap-2.5"
+        )}
+      >
         {cards.map((card, idx) => {
           const status = statuses[card.kind];
           const lit = status.canBuild;
@@ -367,7 +405,7 @@ export function BuildCardDeck({
               disabled={!lit}
               onClick={card.onClick}
               style={{
-                animationDelay: `${idx * 50}ms`,
+                animationDelay: `${idx * 45}ms`,
                 transform: card.selected
                   ? "translateY(-12px) rotate(0deg) scale(1.06)"
                   : lit
@@ -375,11 +413,14 @@ export function BuildCardDeck({
                   : `rotate(${theme.fanDeg}deg) scale(0.95)`,
               }}
               className={cn(
-                "animate-build-card-deal group relative h-[170px] w-[106px] shrink-0 select-none rounded-xl border-2 bg-gradient-to-b p-1 text-left transition-all duration-200 ease-out sm:h-[182px] sm:w-[114px]",
+                "animate-build-card-deal group relative shrink-0 select-none rounded-xl border-2 bg-gradient-to-b p-1 text-left transition-all duration-200 ease-out",
+                isDock
+                  ? "h-[126px] w-[86px] sm:h-[136px] sm:w-[94px]"
+                  : "h-[170px] w-[106px] sm:h-[182px] sm:w-[114px]",
                 theme.surface,
                 lit
-                  ? "cursor-pointer border-[#FFF3C4] shadow-[0_0_24px_rgba(245,193,86,0.36),0_12px_24px_rgba(8,4,1,0.7)] ring-2 ring-[#F5C156]/90 hover:-translate-y-3.5 hover:!rotate-0 hover:scale-[1.07] hover:ring-[#FDE68A]"
-                  : "cursor-not-allowed border-[#59493C] opacity-55 shadow-none brightness-[0.52] grayscale-[92%]",
+                  ? "cursor-pointer border-[#FFF3C4] shadow-[0_0_20px_rgba(245,193,86,0.34),0_8px_18px_rgba(8,4,1,0.65)] ring-2 ring-[#F5C156]/90 hover:-translate-y-4 hover:!rotate-0 hover:scale-[1.08] hover:ring-[#FDE68A]"
+                  : "cursor-not-allowed border-[#59493C] opacity-55 shadow-none brightness-[0.50] grayscale-[92%]",
                 card.selected &&
                   "shadow-[0_18px_36px_rgba(8,4,1,0.82)] ring-2 ring-[#FDE047]"
               )}
@@ -391,10 +432,10 @@ export function BuildCardDeck({
                 )}
               >
                 {/* Top Stock & VP Tag */}
-                <div className="flex w-full items-center justify-between px-1.5 pt-1 text-[9px] font-extrabold text-[#FAF2E1]">
-                  <span className="truncate opacity-90">{card.stockLabel}</span>
+                <div className="flex w-full items-center justify-between px-1 pt-0.5 text-[8.5px] font-extrabold text-[#FAF2E1]">
+                  <span className="opacity-90">{card.stockLabel}</span>
                   {card.vpTag && (
-                    <span className="rounded-full bg-black/40 px-1.5 py-0.5 text-[8px] font-extrabold text-[#FDE68A]">
+                    <span className="rounded-full bg-black/40 px-1 py-0 text-[7.5px] font-extrabold text-[#FDE68A]">
                       {card.vpTag}
                     </span>
                   )}
@@ -403,20 +444,21 @@ export function BuildCardDeck({
                 {/* Illustrated Artwork Medallion */}
                 <div
                   className={cn(
-                    "flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-inner transition-transform duration-200 sm:h-14 sm:w-14",
+                    "flex items-center justify-center rounded-full border-2 shadow-inner transition-transform duration-200",
+                    isDock ? "h-9 w-9 sm:h-10 sm:w-10" : "h-12 w-12 sm:h-14 sm:w-14",
                     theme.medallionBg,
                     lit
                       ? "border-[#FFF6D6] group-hover:scale-105"
                       : "border-[#8C7B6B]"
                   )}
                 >
-                  <BuildCardArtwork kind={card.kind} />
+                  <BuildCardArtwork kind={card.kind} compact={isDock} />
                 </div>
 
-                {/* High-Contrast Availability Status Pill */}
+                {/* Lit vs Dimmed Lock Badge */}
                 <div
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[8px] font-extrabold uppercase tracking-wide",
+                    "inline-flex max-w-[94%] items-center gap-0.5 truncate rounded-full px-1.5 py-0.5 text-[7.5px] font-extrabold uppercase tracking-tight",
                     lit
                       ? "border border-[#86EFAC]/80 bg-[#1C5C36] text-[#DCFCE7]"
                       : "border border-[#756254] bg-[#1C140F] text-[#B8A898]"
@@ -424,26 +466,26 @@ export function BuildCardDeck({
                 >
                   {lit ? (
                     <>
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#4ADE80]" />
                       Listo
                     </>
                   ) : (
                     <>
-                      <Lock className="h-2.5 w-2.5 shrink-0" />
-                      {status.reasonLabel}
+                      <Lock className="h-2 w-2 shrink-0" />
+                      <span className="truncate">{status.reasonLabel}</span>
                     </>
                   )}
                 </div>
 
-                {/* Color-Coded Cost Strip */}
-                <div className="flex flex-wrap items-center justify-center gap-0.5 px-1">
+                {/* Compact Cost Strip */}
+                <div className="flex flex-wrap items-center justify-center gap-0.5 px-0.5">
                   {costEntries.map(([res, qty]) => {
                     const hasEnough = player.resources[res] >= qty;
                     return (
                       <span
                         key={res}
                         className={cn(
-                          "rounded px-1 py-0.5 text-[8px] font-extrabold leading-none shadow-xs",
+                          "rounded px-1 py-0.5 text-[7px] font-extrabold leading-none shadow-xs",
                           hasEnough
                             ? cn("border", COST_CHIP_TONES[res])
                             : "border border-[#FCA5A5]/70 bg-[#2C1414]/85 text-[#FECACA]"
@@ -459,7 +501,7 @@ export function BuildCardDeck({
                 {/* Bright Cream Ribbon (Lit) vs Dark Matte Ribbon (Off) */}
                 <div
                   className={cn(
-                    "w-full py-1 text-center text-[11px] font-extrabold tracking-tight",
+                    "w-full py-0.5 text-center text-[10px] font-extrabold tracking-tight",
                     lit
                       ? "bg-[#FFF8E6] text-[#1E120A]"
                       : "bg-[#32271F] text-[#9E8F80]"

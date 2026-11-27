@@ -201,8 +201,8 @@ function CameraController({
           ? [0, 11.4, 1.35]
           : [0, 7.9, 0.95]
         : isClassic
-        ? [0, 7.2, 8.25]
-        : [0, 5.15, 5.95];
+        ? [0, 7.35, 8.4]
+        : [0, 5.25, 6.05];
 
     if (isVictory) {
       pos = isClassic ? [0.6, 4.9, 5.6] : [0.4, 3.3, 3.85];
@@ -214,8 +214,8 @@ function CameraController({
           ? [0, 0, 0.24]
           : [0, 0, 0.2]
         : isClassic
-        ? [0, -0.08, 0.34]
-        : [0, -0.08, 0.28];
+        ? [0, -0.06, 0.44]
+        : [0, -0.06, 0.38];
 
     camera.position.set(pos[0], pos[1], pos[2]);
     if (controlsRef.current) {
@@ -1922,7 +1922,7 @@ export function Board3DScene(props: Board3DSceneProps) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 40, near: 0.5, far: 60, position: [0, 5.15, 5.95] }}
+      camera={{ fov: 40, near: 0.5, far: 60, position: [0, 5.25, 6.05] }}
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,

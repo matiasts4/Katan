@@ -7,7 +7,6 @@ import {
   Check,
   Dices,
   ExternalLink,
-  Hammer,
   LayoutGrid,
   Maximize2,
   Minimize2,
@@ -51,10 +50,6 @@ import {
   totalResources,
 } from "@/game/types";
 import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
-import {
-  countBuildableOptions,
-  evaluateBuildOptions,
-} from "@/lib/buildAvailability";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
 import { cn } from "@/lib/utils";
@@ -131,7 +126,7 @@ export default function HomePage() {
     "settlement" | "road" | "city" | null
   >(null);
   const [activePanel, setActivePanel] = useState<
-    "build" | "voice" | "log" | null
+    "voice" | "log" | null
   >(null);
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [isAdmiringIsland, setIsAdmiringIsland] = useState(false);
@@ -355,22 +350,6 @@ export default function HomePage() {
     return getValidPlacements(gameState, humanPlayer.id);
   }, [gameState, humanPlayer]);
 
-  const buildableCount = useMemo(() => {
-    if (!gameState || !humanPlayer) return 0;
-    return countBuildableOptions(
-      evaluateBuildOptions({
-        player: humanPlayer,
-        isHumanTurn,
-        canMainAct,
-        turnPhase: gameState.turnPhase,
-        devDeckCount: gameState.devCardDeck.length,
-        validRoadSpots: humanValidPlacements.edges.length,
-        validSettlementSpots: humanValidPlacements.vertices.length,
-        validCitySpots: humanValidPlacements.cityVertices.length,
-      })
-    );
-  }, [gameState, humanPlayer, isHumanTurn, canMainAct, humanValidPlacements]);
-
   const statusText = useMemo(() => {
     if (!gameState || !currentPlayer) return "";
     if (gameState.phase === "finished") {
@@ -490,35 +469,65 @@ export default function HomePage() {
           }}
           overlaySlot={
             humanPlayer ? (
-              <PlayerCardHand
-                key={`${matchConfig?.mode ?? "q"}-${gameState.seed}`}
-                player={humanPlayer}
-                turnNumber={gameState.turnNumber}
-                isHumanTurn={isHumanTurn}
-                canActMain={canMainAct}
-                devDeckCount={gameState.devCardDeck.length}
-                devCardPlayedThisTurn={gameState.devCardPlayedThisTurn}
-                phase={gameState.phase}
-                turnPhase={gameState.turnPhase}
-                subPhase={gameState.subPhase}
-                showDeckPill={false}
-                onBuyDevCard={() =>
-                  dispatchSafe({
-                    type: "BUY_DEV_CARD",
-                    playerId: humanPlayer.id,
-                  })
-                }
-                onPlayDevCard={(card, resources, resource) =>
-                  dispatchSafe({
-                    type: "PLAY_DEV_CARD",
-                    playerId: humanPlayer.id,
-                    cardId: card.id,
-                    cardType: card.type,
-                    resources,
-                    resource,
-                  })
-                }
-              />
+              <div
+                data-testid="bottom-tabletop-dock"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 pb-2.5 pl-[62px] pr-3 lg:flex-row lg:items-end lg:justify-between lg:gap-4 lg:pl-[74px] lg:pr-4"
+              >
+                <PlayerCardHand
+                  key={`${matchConfig?.mode ?? "q"}-${gameState.seed}`}
+                  embedded
+                  player={humanPlayer}
+                  turnNumber={gameState.turnNumber}
+                  isHumanTurn={isHumanTurn}
+                  canActMain={canMainAct}
+                  devDeckCount={gameState.devCardDeck.length}
+                  devCardPlayedThisTurn={gameState.devCardPlayedThisTurn}
+                  phase={gameState.phase}
+                  turnPhase={gameState.turnPhase}
+                  subPhase={gameState.subPhase}
+                  showDeckPill={false}
+                  onBuyDevCard={() =>
+                    dispatchSafe({
+                      type: "BUY_DEV_CARD",
+                      playerId: humanPlayer.id,
+                    })
+                  }
+                  onPlayDevCard={(card, resources, resource) =>
+                    dispatchSafe({
+                      type: "PLAY_DEV_CARD",
+                      playerId: humanPlayer.id,
+                      cardId: card.id,
+                      cardType: card.type,
+                      resources,
+                      resource,
+                    })
+                  }
+                />
+
+                <div className="hidden h-24 w-px shrink-0 self-end bg-gradient-to-b from-transparent via-[#DDA842]/50 to-transparent lg:block" />
+
+                <BuildCardDeck
+                  variant="dock"
+                  player={humanPlayer}
+                  isHumanTurn={isHumanTurn}
+                  canMainAct={canMainAct}
+                  turnPhase={gameState.turnPhase}
+                  devDeckCount={gameState.devCardDeck.length}
+                  validRoadSpots={humanValidPlacements.edges.length}
+                  validSettlementSpots={humanValidPlacements.vertices.length}
+                  validCitySpots={humanValidPlacements.cityVertices.length}
+                  buildMode={buildMode}
+                  onSelectBuildMode={(mode) =>
+                    setBuildMode((m) => (m === mode ? null : mode))
+                  }
+                  onBuyDevCard={() =>
+                    dispatchSafe({
+                      type: "BUY_DEV_CARD",
+                      playerId: humanPlayer.id,
+                    })
+                  }
+                />
+              </div>
             ) : undefined
           }
         />
@@ -861,7 +870,7 @@ export default function HomePage() {
         {/* Hearthsea-Style Slim Right Vertical Action Rail */}
         <div
           data-testid="right-action-rail"
-          className="pointer-events-auto absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2"
+          className="pointer-events-auto absolute right-3 top-[40%] z-20 flex -translate-y-1/2 flex-col gap-2"
         >
           {/* 1. Primary Brushed-Gold Turn Button (Roll or End Turn) */}
           <button
@@ -895,39 +904,7 @@ export default function HomePage() {
             </span>
           </button>
 
-          {/* 2. Construir Popover Trigger */}
-          <button
-            type="button"
-            onClick={() =>
-              setActivePanel((p) => (p === "build" ? null : "build"))
-            }
-            className={cn(
-              "relative flex w-[62px] flex-col items-center justify-center gap-1 rounded-2xl border-2 py-2.5 text-[#FAF2E1] shadow-[0_10px_24px_rgba(8,4,1,0.5)] backdrop-blur-sm transition",
-              activePanel === "build" || buildMode !== null
-                ? "border-[#F5C156] bg-[#3A2213]/95 text-[#FCD34D]"
-                : buildableCount > 0
-                ? "border-[#DDA842] bg-[#2D1B0F]/95 text-[#FFF2CE] hover:bg-[#3A2213]"
-                : "border-[#7D5A36]/85 bg-[#24160D]/90 hover:bg-[#342013]"
-            )}
-          >
-            {buildableCount > 0 && (
-              <span
-                data-testid="buildable-count-badge"
-                className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full border border-[#FFF8E6] bg-gradient-to-b from-[#FDE68A] to-[#D97706] px-1 text-[10px] font-extrabold text-[#1E120A] shadow-md"
-              >
-                {buildableCount}
-              </span>
-            )}
-            <Hammer
-              className={cn(
-                "h-5 w-5",
-                buildableCount > 0 && "text-[#FCD34D]"
-              )}
-            />
-            <span className="text-[10px] font-bold leading-none">Construir</span>
-          </button>
-
-          {/* 3. Comerciar Trigger */}
+          {/* 2. Comerciar Trigger */}
           <button
             type="button"
             disabled={!canMainAct}
@@ -941,7 +918,7 @@ export default function HomePage() {
             <span className="text-[10px] font-bold leading-none">Comerciar</span>
           </button>
 
-          {/* 4. Voz IA Trigger */}
+          {/* 3. Voz IA Trigger */}
           <button
             type="button"
             onClick={() =>
@@ -962,7 +939,7 @@ export default function HomePage() {
             <span className="text-[10px] font-bold leading-none">Voz IA</span>
           </button>
 
-          {/* 5. Bitácora Trigger */}
+          {/* 4. Bitácora Trigger */}
           <button
             type="button"
             onClick={() => setActivePanel((p) => (p === "log" ? null : "log"))}
@@ -977,33 +954,6 @@ export default function HomePage() {
             <span className="text-[10px] font-bold leading-none">Bitácora</span>
           </button>
         </div>
-
-        {/* Collectible Build Cards directly beside the Right Action Rail */}
-        {activePanel === "build" && humanPlayer && (
-          <BuildCardDeck
-            player={humanPlayer}
-            isHumanTurn={isHumanTurn}
-            canMainAct={canMainAct}
-            turnPhase={gameState.turnPhase}
-            devDeckCount={gameState.devCardDeck.length}
-            validRoadSpots={humanValidPlacements.edges.length}
-            validSettlementSpots={humanValidPlacements.vertices.length}
-            validCitySpots={humanValidPlacements.cityVertices.length}
-            buildMode={buildMode}
-            onSelectBuildMode={(mode) => {
-              setBuildMode((m) => (m === mode ? null : mode));
-              setActivePanel(null);
-            }}
-            onBuyDevCard={() => {
-              dispatchSafe({
-                type: "BUY_DEV_CARD",
-                playerId: humanPlayer.id,
-              });
-              setActivePanel(null);
-            }}
-            onClose={() => setActivePanel(null)}
-          />
-        )}
 
         {/* Floating AI Voice Popover */}
         {activePanel === "voice" && (() => {
@@ -1104,6 +1054,7 @@ export default function HomePage() {
           <TradeModal
             state={gameState}
             playerId={currentPlayer.id}
+            playerAvatars={playerAvatars}
             matchPda={matchMeta?.matchPda}
             onClose={() => setShowTradeModal(false)}
             onBankTrade={(giveResource, giveAmount, receiveResource) =>

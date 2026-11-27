@@ -49,6 +49,7 @@ interface PlayerCardHandProps {
   turnPhase: GameState["turnPhase"];
   subPhase: GameState["subPhase"];
   showDeckPill?: boolean;
+  embedded?: boolean;
   onBuyDevCard: () => void;
   onPlayDevCard: (
     card: DevCardInstance,
@@ -115,6 +116,7 @@ export function PlayerCardHand({
   turnPhase,
   subPhase,
   showDeckPill = false,
+  embedded = false,
   onBuyDevCard,
   onPlayDevCard,
 }: PlayerCardHandProps) {
@@ -219,8 +221,15 @@ export function PlayerCardHand({
 
   return (
     <>
-      {/* Center Curved Hand-Held Fan of Individual Cards */}
-      <div className="pointer-events-none absolute inset-x-4 bottom-0 z-20 flex flex-col items-center pb-2.5 sm:inset-x-[100px]">
+      {/* Hand-Held Fan of Individual Cards */}
+      <div
+        className={cn(
+          "pointer-events-none flex flex-col items-center",
+          embedded
+            ? "min-w-0 flex-1 lg:items-start"
+            : "absolute inset-x-4 bottom-0 z-20 pb-2.5 sm:inset-x-[100px]"
+        )}
+      >
         {/* Floating +N / -N Gain & Spend Burst Badges */}
         {deltaBadges.length > 0 && (
           <div className="mb-1.5 flex flex-wrap justify-center gap-1.5">
