@@ -1,0 +1,620 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { GameMode, GameState } from "@/game/types";
+import {
+  appendMatchEvent,
+  createRoomRecord,
+  getLeaderboard,
+  getRoomByCode,
+  isRoomStatus,
+  listMatchEvents,
+  listRooms,
+  normalizeRoomCode,
+  recordMatchResult,
+  RoomConflictError,
+  updateRoomRecord,
+  type RoomRecord,
+  type UpdateRoomPatch,
+} from "@/lib/supabase";
+
+export const dynamic = "force-dynamic";
+
+type JsonObject = Record<string, unknown>;
+type PatchOperation = "join" | "sync" | "finish" | "cancel";
+
+const ROOM_CODE_REGEX = /^[A-Z0-9]{6}$/;
+
+function jsonError(error: string, status: number): NextResponse {
+  return NextResponse.json({ error }, { status });
+}
+
+function isPlainObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isGameMode(value: unknown): value is GameMode {
+  return value === "quick" || value === "classic";
+}
+
+function readNonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readOptionalNullableString(
+  value: unknown,
+  fieldName: string,
+):
+  | { ok: true; provided: boolean; value: string | null }
+  | { ok: false; error: string } {
+  if (value === undefined) {
+    return { ok: true, provided: false, value: null };
+  }
+  if (value === null) {
+    return { ok: true, provided: true, value: null };
+  }
+  if (typeof value !== "string") {
+    return { ok: false, error: `${fieldName} must be a string or null.` };
+  }
+  const trimmed = value.trim();
+  return {
+    ok: true,
+    provided: true,
+    value: trimmed.length > 0 ? trimmed : null,
+  };
+}
+
+function readOptionalStateJson(
+  value: unknown,
+):
+  | { ok: true; provided: boolean; value: GameState | null }
+  | { ok: false; error: string } {
+  if (value === undefined) {
+    return { ok: true, provided: false, value: null };
+  }
+  if (value === null) {
+    return { ok: true, provided: true, value: null };
+  }
+  if (!isPlainObject(value)) {
+    return { ok: false, error: "stateJson must be an object or null." };
+  }
+  return {
+    ok: true,
+    provided: true,
+    value: value as unknown as GameState,
+  };
+}
+
+async function parseJsonObjectBody(
+  request: NextRequest,
+): Promise<{ ok: true; body: JsonObject } | { ok: false; response: NextResponse }> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return { ok: false, response: jsonError("Invalid JSON body.", 400) };
+  }
+
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      response: jsonError("Request body must be a JSON object.", 400),
+    };
+  }
+
+  return { ok: true, body: raw };
+}
+
+function handleRouteError(error: unknown, fallbackMessage: string): NextResponse {
+  if (error instanceof RoomConflictError) {
+    return jsonError(error.message, 409);
+  }
+  const message = error instanceof Error ? error.message : fallbackMessage;
+  return jsonError(message, 500);
+}
+
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  try {
+    const searchParams = request.nextUrl.searchParams;
+
+    if (searchParams.has("code")) {
+      const rawCode = searchParams.get("code") ?? "";
+      const code = normalizeRoomCode(rawCode);
+      if (!code) {
+        return jsonError("code query parameter must be non-empty.", 400);
+      }
+
+      const room = await getRoomByCode(code);
+      if (!room) {
+        return jsonError(`Room ${code} not found.`, 404);
+      }
+
+      const events = await listMatchEvents(room.code);
+      return NextResponse.json({ room, events }, { status: 200 });
+    }
+
+    if (searchParams.get("view") === "leaderboard") {
+      const rawLimit = searchParams.get("limit");
+      let limit: number | undefined;
+      if (rawLimit !== null) {
+        const parsed = Number(rawLimit);
+        if (!Number.isInteger(parsed) || parsed < 1) {
+          return jsonError("limit must be a positive integer.", 400);
+        }
+        limit = parsed;
+      }
+
+      const leaderboard = await getLeaderboard(limit);
+      return NextResponse.json({ leaderboard }, { status: 200 });
+    }
+
+    const rawStatus = searchParams.get("status");
+    if (rawStatus !== null) {
+      if (!isRoomStatus(rawStatus)) {
+        return jsonError(
+          "Invalid status filter. Expected one of: open, active, finished, cancelled.",
+          400,
+        );
+      }
+      const rooms = await listRooms(rawStatus);
+      return NextResponse.json({ rooms }, { status: 200 });
+    }
+
+    const rooms = await listRooms();
+    return NextResponse.json({ rooms }, { status: 200 });
+  } catch (error) {
+    return handleRouteError(error, "Failed to load rooms.");
+  }
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const parsed = await parseJsonObjectBody(request);
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const { body } = parsed;
+
+  const hostWallet = readNonEmptyString(body.hostWallet);
+  if (!hostWallet) {
+    return jsonError("hostWallet must be a non-empty string.", 400);
+  }
+
+  if (!isGameMode(body.mode)) {
+    return jsonError("mode must be 'quick' or 'classic'.", 400);
+  }
+
+  if (
+    typeof body.maxPlayers !== "number" ||
+    !Number.isInteger(body.maxPlayers) ||
+    body.maxPlayers < 1 ||
+    body.maxPlayers > 4
+  ) {
+    return jsonError("maxPlayers must be an integer between 1 and 4.", 400);
+  }
+
+  if (
+    typeof body.stakeLamports !== "number" ||
+    !Number.isFinite(body.stakeLamports) ||
+    body.stakeLamports < 0
+  ) {
+    return jsonError("stakeLamports must be a non-negative number.", 400);
+  }
+
+  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
+  if (!matchPdaResult.ok) {
+    return jsonError(matchPdaResult.error, 400);
+  }
+
+  const txSigResult = readOptionalNullableString(
+    body.txSignature,
+    "txSignature",
+  );
+  if (!txSigResult.ok) {
+    return jsonError(txSigResult.error, 400);
+  }
+
+  const stateResult = readOptionalStateJson(body.stateJson);
+  if (!stateResult.ok) {
+    return jsonError(stateResult.error, 400);
+  }
+
+  let requestedCode: string | undefined;
+  if (body.code !== undefined && body.code !== null) {
+    if (typeof body.code !== "string") {
+      return jsonError("code must be a 6-character alphanumeric string.", 400);
+    }
+    const normalized = normalizeRoomCode(body.code);
+    if (!ROOM_CODE_REGEX.test(normalized)) {
+      return jsonError(
+        "code must be 6 uppercase alphanumeric characters.",
+        400,
+      );
+    }
+    requestedCode = normalized;
+  }
+
+  try {
+    if (requestedCode) {
+      const existing = await getRoomByCode(requestedCode);
+      if (existing) {
+        return jsonError(`Room ${requestedCode} already exists.`, 409);
+      }
+    }
+
+    const room = await createRoomRecord({
+      ...(requestedCode ? { code: requestedCode } : {}),
+      match_pda: matchPdaResult.value,
+      host_wallet: hostWallet,
+      mode: body.mode,
+      max_players: body.maxPlayers,
+      stake_lamports: Math.floor(body.stakeLamports),
+      status: body.maxPlayers === 1 ? "active" : "open",
+      state_json: stateResult.value,
+    });
+
+    await appendMatchEvent({
+      room_code: room.code,
+      actor_wallet: room.host_wallet,
+      event_type: "ROOM_CREATED",
+      payload_json: {
+        mode: room.mode,
+        maxPlayers: room.max_players,
+        stakeLamports: room.stake_lamports,
+        matchPda: room.match_pda,
+      },
+      tx_signature: txSigResult.value,
+    });
+
+    return NextResponse.json({ room }, { status: 201 });
+  } catch (error) {
+    return handleRouteError(error, "Failed to create room.");
+  }
+}
+
+async function handleJoinOperation(
+  room: RoomRecord,
+  body: JsonObject,
+): Promise<NextResponse> {
+  const playerWallet = readNonEmptyString(body.playerWallet);
+  if (!playerWallet) {
+    return jsonError("playerWallet is required for join operation.", 400);
+  }
+
+  if (room.status !== "open" && room.status !== "active") {
+    return jsonError(
+      `Cannot join room ${room.code} with status '${room.status}'.`,
+      409,
+    );
+  }
+
+  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
+  if (!matchPdaResult.ok) {
+    return jsonError(matchPdaResult.error, 400);
+  }
+
+  const txSigResult = readOptionalNullableString(
+    body.txSignature,
+    "txSignature",
+  );
+  if (!txSigResult.ok) {
+    return jsonError(txSigResult.error, 400);
+  }
+
+  const stateResult = readOptionalStateJson(body.stateJson);
+  if (!stateResult.ok) {
+    return jsonError(stateResult.error, 400);
+  }
+
+  if (body.activate !== undefined && typeof body.activate !== "boolean") {
+    return jsonError("activate must be a boolean.", 400);
+  }
+
+  const nextStatus =
+    body.activate === true || stateResult.value !== null
+      ? "active"
+      : room.status;
+
+  const patch: UpdateRoomPatch = {
+    status: nextStatus,
+    ...(matchPdaResult.provided ? { match_pda: matchPdaResult.value } : {}),
+    ...(stateResult.provided ? { state_json: stateResult.value } : {}),
+  };
+
+  const updatedRoom = (await updateRoomRecord(room.code, patch)) ?? room;
+
+  await appendMatchEvent({
+    room_code: room.code,
+    actor_wallet: playerWallet,
+    event_type: "PLAYER_JOINED",
+    payload_json: {
+      playerWallet,
+      status: updatedRoom.status,
+      matchPda: updatedRoom.match_pda,
+    },
+    tx_signature: txSigResult.value,
+  });
+
+  return NextResponse.json({ room: updatedRoom }, { status: 200 });
+}
+
+async function handleSyncOperation(
+  room: RoomRecord,
+  body: JsonObject,
+): Promise<NextResponse> {
+  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
+  if (!matchPdaResult.ok) {
+    return jsonError(matchPdaResult.error, 400);
+  }
+
+  const txSigResult = readOptionalNullableString(
+    body.txSignature,
+    "txSignature",
+  );
+  if (!txSigResult.ok) {
+    return jsonError(txSigResult.error, 400);
+  }
+
+  const stateResult = readOptionalStateJson(body.stateJson);
+  if (!stateResult.ok) {
+    return jsonError(stateResult.error, 400);
+  }
+
+  if (body.status !== undefined && !isRoomStatus(body.status)) {
+    return jsonError(
+      "status must be one of: open, active, finished, cancelled.",
+      400,
+    );
+  }
+
+  const actorWallet = readNonEmptyString(body.actorWallet);
+  const customEventType = readNonEmptyString(body.eventType);
+  const hasEventToAppend =
+    actorWallet !== null && (customEventType !== null || body.action !== undefined);
+
+  if (
+    !stateResult.provided &&
+    body.status === undefined &&
+    !matchPdaResult.provided &&
+    !hasEventToAppend
+  ) {
+    return jsonError(
+      "sync requires stateJson, status, matchPda, or actorWallet + eventType.",
+      400,
+    );
+  }
+
+  const patch: UpdateRoomPatch = {
+    ...(matchPdaResult.provided ? { match_pda: matchPdaResult.value } : {}),
+    ...(body.status !== undefined && isRoomStatus(body.status)
+      ? { status: body.status }
+      : {}),
+    ...(stateResult.provided ? { state_json: stateResult.value } : {}),
+  };
+
+  const updatedRoom = (await updateRoomRecord(room.code, patch)) ?? room;
+
+  if (hasEventToAppend && actorWallet) {
+    const eventType = customEventType ?? "GAME_ACTION";
+    const payloadJson = isPlainObject(body.payload)
+      ? body.payload
+      : isPlainObject(body.action)
+        ? { action: body.action }
+        : {};
+
+    await appendMatchEvent({
+      room_code: room.code,
+      actor_wallet: actorWallet,
+      event_type: eventType,
+      payload_json: payloadJson,
+      tx_signature: txSigResult.value,
+    });
+  }
+
+  return NextResponse.json({ room: updatedRoom }, { status: 200 });
+}
+
+async function handleFinishOperation(
+  room: RoomRecord,
+  body: JsonObject,
+): Promise<NextResponse> {
+  const winnerWallet = readNonEmptyString(body.winnerWallet);
+  if (!winnerWallet) {
+    return jsonError("winnerWallet is required for finish operation.", 400);
+  }
+
+  if (room.status === "finished" || room.status === "cancelled") {
+    return jsonError(
+      `Room ${room.code} is already '${room.status}'.`,
+      409,
+    );
+  }
+
+  const txSigResult = readOptionalNullableString(
+    body.txSignature,
+    "txSignature",
+  );
+  if (!txSigResult.ok) {
+    return jsonError(txSigResult.error, 400);
+  }
+
+  const boardHashResult = readOptionalNullableString(
+    body.finalBoardHash,
+    "finalBoardHash",
+  );
+  if (!boardHashResult.ok) {
+    return jsonError(boardHashResult.error, 400);
+  }
+
+  const stateResult = readOptionalStateJson(body.stateJson);
+  if (!stateResult.ok) {
+    return jsonError(stateResult.error, 400);
+  }
+
+  let participantWallets: string[];
+  if (body.participantWallets !== undefined) {
+    if (!Array.isArray(body.participantWallets)) {
+      return jsonError("participantWallets must be an array of strings.", 400);
+    }
+    const deduped = new Set<string>();
+    for (const item of body.participantWallets) {
+      const wallet = readNonEmptyString(item);
+      if (!wallet) {
+        return jsonError(
+          "participantWallets must contain only non-empty strings.",
+          400,
+        );
+      }
+      deduped.add(wallet);
+    }
+    deduped.add(winnerWallet);
+    participantWallets = Array.from(deduped);
+  } else {
+    participantWallets = Array.from(new Set([room.host_wallet, winnerWallet]));
+  }
+
+  let potLamports: number;
+  if (body.potLamports !== undefined) {
+    if (
+      typeof body.potLamports !== "number" ||
+      !Number.isFinite(body.potLamports) ||
+      body.potLamports < 0
+    ) {
+      return jsonError("potLamports must be a non-negative number.", 400);
+    }
+    potLamports = Math.floor(body.potLamports);
+  } else {
+    potLamports = room.stake_lamports * participantWallets.length;
+  }
+
+  const patch: UpdateRoomPatch = {
+    status: "finished",
+    ...(stateResult.provided ? { state_json: stateResult.value } : {}),
+  };
+
+  const updatedRoom = (await updateRoomRecord(room.code, patch)) ?? room;
+
+  await appendMatchEvent({
+    room_code: room.code,
+    actor_wallet: winnerWallet,
+    event_type: "MATCH_FINISHED",
+    payload_json: {
+      winnerWallet,
+      finalBoardHash: boardHashResult.value,
+      participantWallets,
+      potLamports,
+    },
+    tx_signature: txSigResult.value,
+  });
+
+  const leaderboard = await recordMatchResult({
+    winnerWallet,
+    participantWallets,
+    potLamports,
+  });
+
+  return NextResponse.json(
+    { room: updatedRoom, leaderboard },
+    { status: 200 },
+  );
+}
+
+async function handleCancelOperation(
+  room: RoomRecord,
+  body: JsonObject,
+): Promise<NextResponse> {
+  if (room.status === "finished" || room.status === "cancelled") {
+    return jsonError(
+      `Room ${room.code} is already '${room.status}'.`,
+      409,
+    );
+  }
+
+  const txSigResult = readOptionalNullableString(
+    body.txSignature,
+    "txSignature",
+  );
+  if (!txSigResult.ok) {
+    return jsonError(txSigResult.error, 400);
+  }
+
+  const reasonResult = readOptionalNullableString(body.reason, "reason");
+  if (!reasonResult.ok) {
+    return jsonError(reasonResult.error, 400);
+  }
+
+  const stateResult = readOptionalStateJson(body.stateJson);
+  if (!stateResult.ok) {
+    return jsonError(stateResult.error, 400);
+  }
+
+  const actorWallet = readNonEmptyString(body.actorWallet) ?? room.host_wallet;
+
+  const patch: UpdateRoomPatch = {
+    status: "cancelled",
+    ...(stateResult.provided ? { state_json: stateResult.value } : {}),
+  };
+
+  const updatedRoom = (await updateRoomRecord(room.code, patch)) ?? room;
+
+  await appendMatchEvent({
+    room_code: room.code,
+    actor_wallet: actorWallet,
+    event_type: "MATCH_CANCELLED",
+    payload_json: {
+      reason: reasonResult.value,
+    },
+    tx_signature: txSigResult.value,
+  });
+
+  return NextResponse.json({ room: updatedRoom }, { status: 200 });
+}
+
+export async function PATCH(request: NextRequest): Promise<NextResponse> {
+  const parsed = await parseJsonObjectBody(request);
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const { body } = parsed;
+
+  const rawCode = readNonEmptyString(body.code);
+  if (!rawCode) {
+    return jsonError("code must be a non-empty string.", 400);
+  }
+  const code = normalizeRoomCode(rawCode);
+
+  const operation = body.operation;
+  if (
+    operation !== "join" &&
+    operation !== "sync" &&
+    operation !== "finish" &&
+    operation !== "cancel"
+  ) {
+    return jsonError(
+      "operation must be one of: join, sync, finish, cancel.",
+      400,
+    );
+  }
+
+  try {
+    const room = await getRoomByCode(code);
+    if (!room) {
+      return jsonError(`Room ${code} not found.`, 404);
+    }
+
+    const handlers: Record<
+      PatchOperation,
+      (targetRoom: RoomRecord, payload: JsonObject) => Promise<NextResponse>
+    > = {
+      join: handleJoinOperation,
+      sync: handleSyncOperation,
+      finish: handleFinishOperation,
+      cancel: handleCancelOperation,
+    };
+
+    return await handlers[operation](room, body);
+  } catch (error) {
+    return handleRouteError(error, "Failed to update room.");
+  }
+}
