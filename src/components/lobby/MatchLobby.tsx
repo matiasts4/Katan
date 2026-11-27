@@ -11,6 +11,16 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import { GameMode, PlayerConfig } from "@/game/types";
 import {
   createMatchOnChain,
@@ -19,6 +29,7 @@ import {
   solToLamports,
   translateKatanSolanaError,
 } from "@/lib/solana";
+import { cn } from "@/lib/utils";
 
 interface MatchLobbyProps {
   onStartMatch: (params: {
@@ -54,14 +65,14 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
           id: "p1",
           name: hostWallet ? `Tú (${hostWallet.slice(0, 4)}..)` : "Tú",
           wallet: hostWallet,
-          color: "#F59E0B",
+          color: "#C82828",
           isBot: false,
         },
         {
           id: "bot-1",
           name: "Rival IA (Voz)",
           wallet: null,
-          color: "#38BDF8",
+          color: "#1E56B0",
           isBot: true,
         },
       ];
@@ -71,14 +82,14 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
         id: "p1",
         name: hostWallet ? `Jugador 1 (${hostWallet.slice(0, 4)}..)` : "Jugador 1",
         wallet: hostWallet,
-        color: "#F59E0B",
+        color: "#C82828",
         isBot: false,
       },
       {
         id: "p2",
         name: "Jugador 2 (Local/Sala)",
         wallet: null,
-        color: "#10B981",
+        color: "#D97706",
         isBot: false,
       },
     ];
@@ -130,205 +141,241 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
-      <div className="mb-8 rounded-2xl border border-slate-800 bg-panel/90 p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              Solana Devnet · Escrow & Trueques On-Chain
-            </span>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight text-white">
-              Katan Estratégico en Solana
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Juega turnos fluidos en tablero hexagonal mientras Solana custodia el pozo, sella trueques clave y paga al ganador de forma automática.
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-obsidian/70 px-4 py-3 text-right">
-            <div className="text-[11px] uppercase tracking-wider text-slate-500">
-              Estado del Contrato
+    <div className="mx-auto max-w-5xl px-4 py-8">
+      <Card className="mb-6 border-2 border-[#D2B68A] bg-gradient-to-br from-[#FFF8EA] via-[#FAF2E1] to-[#F0DEC0]">
+        <CardHeader className="pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-2xl">
+              <Badge variant="gold" className="mb-2.5">
+                <Sparkles className="h-3.5 w-3.5" />
+                Solana Devnet · Escrow &amp; Trueques On-Chain
+              </Badge>
+              <CardTitle className="font-display text-3xl font-extrabold tracking-tight text-[#23150D]">
+                Katan Estratégico en 3D
+              </CardTitle>
+              <CardDescription className="mt-1.5 text-sm leading-relaxed text-[#5D432E]">
+                Coloniza la isla sobre un tablero de madera en 3D mientras Solana
+                custodia el pozo en escrow, sella trueques clave y liquida al
+                ganador automáticamente.
+              </CardDescription>
             </div>
-            {contractReady ? (
-              <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                <ShieldCheck className="h-4 w-4" />
-                Devnet Listo ({programId.slice(0, 6)}...{programId.slice(-4)})
+
+            <div className="rounded-xl border border-[#D4BC96] bg-[#EFE0C4] px-4 py-3 text-right">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E523A]">
+                Estado del Contrato
               </div>
-            ) : (
-              <div className="mt-1 text-xs font-medium text-amber-400">
-                Modo Demo Local (falta desplegar en beta.solpg.io)
-              </div>
-            )}
+              {contractReady ? (
+                <div className="mt-1 flex items-center gap-1.5 text-xs font-bold text-[#1C5C36]">
+                  <ShieldCheck className="h-4 w-4" />
+                  Devnet Listo ({programId.slice(0, 6)}...{programId.slice(-4)})
+                </div>
+              ) : (
+                <div className="mt-1 text-xs font-bold text-[#9A5B0B]">
+                  Modo Demo Local (pendiente deploy en beta.solpg.io)
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </div>
+        </CardHeader>
+      </Card>
 
       <div className="grid gap-6 md:grid-cols-2">
-        <section className="rounded-2xl border border-slate-800 bg-panel p-5">
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-300">
-            <Hexagon className="h-4 w-4 text-amber-400" />
-            1. Modo de Tablero
-          </h2>
-          <div className="space-y-3">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Hexagon className="h-4 w-4 text-[#C97A16]" />
+              1. Modo de Tablero
+            </CardTitle>
+            <CardDescription>
+              Elige entre una partida rápida o la isla clásica completa.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
             <button
               type="button"
               onClick={() => setMode("quick")}
-              className={`w-full rounded-xl border p-4 text-left transition ${
+              className={cn(
+                "w-full rounded-xl border-2 p-4 text-left transition-all",
                 mode === "quick"
-                  ? "border-amber-500 bg-amber-500/10"
-                  : "border-slate-800 bg-surface/50 hover:border-slate-700"
-              }`}
+                  ? "border-[#C97A16] bg-[#FBECC8]/70 shadow-sm"
+                  : "border-[#DEC9A6] bg-[#F5E8CE]/60 hover:border-[#C2A06E]"
+              )}
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">
+                <span className="font-display text-base font-bold text-[#23150D]">
                   Modo Rápido (7 Hexágonos)
                 </span>
-                <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300">
+                <Badge variant={mode === "quick" ? "gold" : "secondary"}>
                   Meta: 5 PV
-                </span>
+                </Badge>
               </div>
-              <p className="mt-1 text-xs text-slate-400">
-                Partida ágil de ~2 minutos ideal para probar el ciclo completo y cobrar el pozo en Solana.
+              <p className="mt-1 text-xs text-[#614732]">
+                Partida ágil de ~2 minutos ideal para probar el tablero 3D y
+                cobrar el pozo en Solana.
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => setMode("classic")}
-              className={`w-full rounded-xl border p-4 text-left transition ${
+              className={cn(
+                "w-full rounded-xl border-2 p-4 text-left transition-all",
                 mode === "classic"
-                  ? "border-amber-500 bg-amber-500/10"
-                  : "border-slate-800 bg-surface/50 hover:border-slate-700"
-              }`}
+                  ? "border-[#C97A16] bg-[#FBECC8]/70 shadow-sm"
+                  : "border-[#DEC9A6] bg-[#F5E8CE]/60 hover:border-[#C2A06E]"
+              )}
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">
+                <span className="font-display text-base font-bold text-[#23150D]">
                   Modo Clásico (19 Hexágonos)
                 </span>
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">
+                <Badge variant={mode === "classic" ? "gold" : "secondary"}>
                   Meta: 10 PV
-                </span>
+                </Badge>
               </div>
-              <p className="mt-1 text-xs text-slate-400">
-                Tablero completo con 54 vértices, 72 aristas, puertos costeros y estrategia extendida.
+              <p className="mt-1 text-xs text-[#614732]">
+                Isla completa con 54 vértices, 72 aristas, puertos costeros y
+                estrategia extendida.
               </p>
             </button>
-          </div>
-        </section>
+          </CardContent>
+        </Card>
 
-        <section className="rounded-2xl border border-slate-800 bg-panel p-5">
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-300">
-            <Users className="h-4 w-4 text-sky-400" />
-            2. Rivales & Escrow Devnet
-          </h2>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Users className="h-4 w-4 text-[#1E56B0]" />
+              2. Rivales &amp; Escrow Devnet
+            </CardTitle>
+            <CardDescription>
+              Configura tu oponente y el pozo de entrada en SOL Devnet.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setMatchType("bot")}
+                className={cn(
+                  "rounded-xl border-2 p-3 text-left transition-all",
+                  matchType === "bot"
+                    ? "border-[#1E56B0] bg-[#DFEFF7]/75 shadow-sm"
+                    : "border-[#DEC9A6] bg-[#F5E8CE]/60 hover:border-[#C2A06E]"
+                )}
+              >
+                <Cpu className="mb-1.5 h-5 w-5 text-[#1E56B0]" />
+                <div className="text-sm font-bold text-[#23150D]">
+                  Solo vs Bot IA
+                </div>
+                <div className="text-[11px] text-[#5D432E]">Negocia por voz</div>
+              </button>
 
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setMatchType("bot")}
-              className={`rounded-xl border p-3 text-left transition ${
-                matchType === "bot"
-                  ? "border-sky-500 bg-sky-500/10"
-                  : "border-slate-800 bg-surface/50 hover:border-slate-700"
-              }`}
-            >
-              <Cpu className="mb-1.5 h-5 w-5 text-sky-400" />
-              <div className="text-sm font-semibold text-white">Solo vs Bot IA</div>
-              <div className="text-[11px] text-slate-400">Negocia por voz</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMatchType("multi")}
-              className={`rounded-xl border p-3 text-left transition ${
-                matchType === "multi"
-                  ? "border-emerald-500 bg-emerald-500/10"
-                  : "border-slate-800 bg-surface/50 hover:border-slate-700"
-              }`}
-            >
-              <Users className="mb-1.5 h-5 w-5 text-emerald-400" />
-              <div className="text-sm font-semibold text-white">Multijugador</div>
-              <div className="text-[11px] text-slate-400">2–4 jugadores</div>
-            </button>
-          </div>
-
-          <div className="mt-4">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-400">
-              <Coins className="h-3.5 w-3.5 text-amber-400" />
-              Apuesta de prueba en Escrow (SOL Devnet)
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[0.02, 0.05, 0.1].map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setStakeSol(amt)}
-                  className={`rounded-lg border py-2 text-xs font-semibold transition ${
-                    stakeSol === amt
-                      ? "border-amber-500 bg-amber-500/20 text-amber-300"
-                      : "border-slate-800 bg-surface text-slate-300 hover:border-slate-700"
-                  }`}
-                >
-                  {amt} SOL
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setMatchType("multi")}
+                className={cn(
+                  "rounded-xl border-2 p-3 text-left transition-all",
+                  matchType === "multi"
+                    ? "border-[#236B42] bg-[#E2F3E8]/80 shadow-sm"
+                    : "border-[#DEC9A6] bg-[#F5E8CE]/60 hover:border-[#C2A06E]"
+                )}
+              >
+                <Users className="mb-1.5 h-5 w-5 text-[#236B42]" />
+                <div className="text-sm font-bold text-[#23150D]">
+                  Multijugador
+                </div>
+                <div className="text-[11px] text-[#5D432E]">2–4 jugadores</div>
+              </button>
             </div>
-          </div>
 
-          {matchType === "multi" && (
-            <div className="mt-4">
-              <label className="mb-1 block text-xs text-slate-400">
-                Código de Sala (opcional para unirse)
+            <Separator />
+
+            <div>
+              <label className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#5D432E]">
+                <Coins className="h-3.5 w-3.5 text-[#C97A16]" />
+                Apuesta de prueba en Escrow (SOL Devnet)
               </label>
-              <input
-                type="text"
-                value={roomCodeInput}
-                onChange={(e) => setRoomCodeInput(e.target.value)}
-                placeholder="Ej. KATAN1"
-                maxLength={8}
-                className="w-full rounded-lg border border-slate-700 bg-obsidian px-3 py-2 text-sm uppercase text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
-              />
+              <div className="grid grid-cols-3 gap-2">
+                {[0.02, 0.05, 0.1].map((amt) => (
+                  <Button
+                    key={amt}
+                    type="button"
+                    size="sm"
+                    variant={stakeSol === amt ? "gold" : "secondary"}
+                    onClick={() => setStakeSol(amt)}
+                  >
+                    {amt} SOL
+                  </Button>
+                ))}
+              </div>
             </div>
-          )}
-        </section>
+
+            {matchType === "multi" && (
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#5D432E]">
+                  Código de Sala (opcional para unirse)
+                </label>
+                <input
+                  type="text"
+                  value={roomCodeInput}
+                  onChange={(e) => setRoomCodeInput(e.target.value)}
+                  placeholder="Ej. KATAN1"
+                  maxLength={8}
+                  className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-semibold uppercase text-[#23150D] placeholder:text-[#A48A6D] focus:border-[#236B42] focus:outline-none"
+                />
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {errorMsg && (
-        <div className="mt-5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mt-5 rounded-xl border border-[#E3A09E] bg-[#FBE6E5] px-4 py-3 text-sm font-medium text-[#921D1A]">
           {errorMsg}
         </div>
       )}
 
       <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-        <button
+        <Button
           type="button"
+          size="lg"
+          variant="secondary"
           onClick={handleStartDemo}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-surface px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
         >
-          <Play className="h-4 w-4 text-sky-400" />
+          <Play className="h-4 w-4 text-[#1E56B0]" />
           Jugar en Modo Demo Local
-        </button>
+        </Button>
 
-        <button
+        <Button
           type="button"
+          size="lg"
+          variant="gold"
           disabled={!contractReady || isSubmitting}
           onClick={handleStartOnChain}
-          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
         >
           <ShieldCheck className="h-4 w-4" />
           {isSubmitting
             ? "Firmando Escrow en Phantom..."
             : `Crear Partida en Solana (${stakeSol} SOL)`}
-        </button>
+        </Button>
       </div>
 
       {!contractReady && (
-        <p className="mt-4 text-right text-xs text-slate-500">
-          Para activar las firmas reales en Devnet, despliega{" "}
-          <code className="text-slate-300">programs/katan/src/lib.rs</code> en{" "}
-          <span className="text-slate-300">beta.solpg.io</span> y configura{" "}
-          <code className="text-slate-300">NEXT_PUBLIC_PROGRAM_ID</code> en{" "}
-          <code className="text-slate-300">.env.local</code>.
+        <p className="mt-4 text-right text-xs text-[#DFC8A2]">
+          Para activar firmas reales en Devnet, despliega{" "}
+          <code className="rounded bg-[#3B2618] px-1.5 py-0.5 text-[#F8E4C0]">
+            programs/katan/src/lib.rs
+          </code>{" "}
+          en <span className="font-semibold text-[#F8E4C0]">beta.solpg.io</span> y
+          configura{" "}
+          <code className="rounded bg-[#3B2618] px-1.5 py-0.5 text-[#F8E4C0]">
+            NEXT_PUBLIC_PROGRAM_ID
+          </code>{" "}
+          en{" "}
+          <code className="rounded bg-[#3B2618] px-1.5 py-0.5 text-[#F8E4C0]">
+            .env.local
+          </code>
+          .
         </p>
       )}
     </div>

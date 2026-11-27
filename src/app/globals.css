@@ -2,20 +2,46 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --background: 22 36% 9%;
+  --foreground: 40 55% 93%;
+  --card: 40 69% 93%;
+  --card-foreground: 22 41% 11%;
+  --popover: 40 69% 93%;
+  --popover-foreground: 22 41% 11%;
+  --primary: 34 80% 44%;
+  --primary-foreground: 40 69% 97%;
+  --secondary: 36 42% 85%;
+  --secondary-foreground: 22 41% 14%;
+  --muted: 36 36% 87%;
+  --muted-foreground: 24 22% 36%;
+  --accent: 36 46% 82%;
+  --accent-foreground: 22 41% 14%;
+  --destructive: 0 66% 47%;
+  --destructive-foreground: 40 69% 97%;
+  --border: 36 40% 74%;
+  --input: 36 38% 76%;
+  --ring: 34 80% 44%;
+  --radius: 0.75rem;
+}
+
 body {
-  background-color: #0a0e17;
-  color: #f1f5f9;
+  background: radial-gradient(circle at 50% 0%, #362417 0%, #1e140e 65%, #140d08 100%);
+  color: #faf2e1;
 }
 
 .wallet-adapter-button-trigger {
-  background-color: #f59e0b !important;
-  color: #090d16 !important;
+  background: linear-gradient(180deg, #e59c35 0%, #c97a16 100%) !important;
+  color: #1e120a !important;
+  border: 1px solid #f4c878 !important;
   font-weight: 700 !important;
   font-size: 0.82rem !important;
   height: 38px !important;
   border-radius: 0.65rem !important;
+  box-shadow: 0 2px 8px rgba(10, 6, 3, 0.35) !important;
+  transition: transform 0.12s ease, filter 0.15s ease !important;
 }
 
 .wallet-adapter-button-trigger:hover {
-  background-color: #fbbf24 !important;
+  filter: brightness(1.07) !important;
 }

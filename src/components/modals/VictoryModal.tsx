@@ -4,6 +4,16 @@ import React, { useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { ExternalLink, ShieldCheck, Trophy } from "lucide-react";
 import { computeBoardHash } from "@/components/board/demoMockEngine";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
 import { GameState } from "@/game/types";
 import {
   finishMatchOnChain,
@@ -69,79 +79,84 @@ export function VictoryModal({ state, onRestart }: VictoryModalProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-amber-500/40 bg-panel p-6 shadow-2xl">
-        <div className="flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-500/20 text-amber-400">
-            <Trophy className="h-8 w-8" />
+    <Dialog open onOpenChange={(open) => !open && onRestart()}>
+      <DialogContent className="max-w-lg border-2 border-[#C97A16]">
+        <DialogHeader className="items-center text-center">
+          <div className="mb-1 flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#E4AE52] bg-[#FBECC8] text-[#B36409] shadow-sm">
+            <Trophy className="h-7 w-7" />
           </div>
-          <h2 className="mt-3 text-2xl font-bold text-white">
+          <DialogTitle className="font-display text-2xl">
             Victoria de {winner.name}
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Alcanzó {winner.victoryPoints} Puntos de Victoria en el turno {state.turn}.
-          </p>
-        </div>
+          </DialogTitle>
+          <DialogDescription>
+            Alcanzó {winner.victoryPoints} Puntos de Victoria en el turno{" "}
+            {state.turn}.
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="mt-5 space-y-2 rounded-xl border border-slate-800 bg-obsidian p-4 text-xs">
-          <div className="flex justify-between text-slate-400">
-            <span>Pozo en Escrow:</span>
-            <span className="font-semibold text-amber-300">
+        <div className="space-y-3 rounded-xl border border-[#DEC9A6] bg-[#F3E4C8] p-4 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-[#5D432E]">Pozo en Escrow:</span>
+            <Badge variant="gold">
               {state.stakeLamports
                 ? `${lamportsToSol(state.stakeLamports)} SOL`
                 : "Modo Demo"}
-            </span>
+            </Badge>
           </div>
-          <div className="text-slate-400">
-            <span>Huella final SHA-256 (</span>
-            <code className="text-slate-300">final_board_hash</code>
-            <span>):</span>
-            <div className="mt-1 break-all rounded bg-surface p-2 font-mono text-[11px] text-emerald-300">
+          <Separator />
+          <div>
+            <span className="font-semibold text-[#5D432E]">
+              Huella final SHA-256 (<code>final_board_hash</code>):
+            </span>
+            <div className="mt-1.5 break-all rounded-lg border border-[#D4BC96] bg-[#FAF2E1] p-2.5 font-mono text-[11px] font-semibold text-[#1C5C36]">
               {boardHashHex || "Calculando..."}
             </div>
           </div>
         </div>
 
         {errorMsg && (
-          <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+          <div className="rounded-lg border border-[#E3A09E] bg-[#FBE6E5] p-3 text-xs font-medium text-[#921D1A]">
             {errorMsg}
           </div>
         )}
 
-        {explorerUrl ? (
-          <a
-            href={explorerUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-3 text-sm font-bold text-emerald-300 hover:bg-emerald-500/25"
-          >
-            <ExternalLink className="h-4 w-4" />
-            Ver Liquidación del Pozo en Solana Explorer
-          </a>
-        ) : (
-          canSettleOnChain && (
-            <button
-              type="button"
-              disabled={settling}
-              onClick={handleFinishOnChain}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-3 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              {settling
-                ? "Liquidando Pozo en Solana..."
-                : "Liquidar Pozo al Ganador en Solana Devnet"}
-            </button>
-          )
-        )}
+        <div className="space-y-2">
+          {explorerUrl ? (
+            <Button asChild variant="secondary" size="lg" className="w-full">
+              <a href={explorerUrl} target="_blank" rel="noreferrer">
+                <ExternalLink className="h-4 w-4 text-[#1C5C36]" />
+                Ver Liquidación del Pozo en Solana Explorer
+              </a>
+            </Button>
+          ) : (
+            canSettleOnChain && (
+              <Button
+                type="button"
+                variant="gold"
+                size="lg"
+                className="w-full"
+                disabled={settling}
+                onClick={handleFinishOnChain}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {settling
+                  ? "Liquidando Pozo en Solana..."
+                  : "Liquidar Pozo al Ganador en Solana Devnet"}
+              </Button>
+            )
+          )}
 
-        <button
-          type="button"
-          onClick={onRestart}
-          className="mt-3 w-full rounded-xl border border-slate-700 bg-surface py-2.5 text-sm font-semibold text-slate-200 hover:border-slate-500"
-        >
-          Volver al Lobby
-        </button>
-      </div>
-    </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="default"
+            className="w-full"
+            onClick={onRestart}
+          >
+            Volver al Lobby
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

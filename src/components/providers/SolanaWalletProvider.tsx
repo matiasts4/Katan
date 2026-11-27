@@ -16,7 +16,7 @@ const WalletMultiButtonDynamic = dynamic(
   {
     ssr: false,
     loading: () => (
-      <span className="inline-flex h-10 items-center rounded-lg border border-slate-700 bg-surface px-4 text-xs font-medium text-slate-300">
+      <span className="inline-flex h-9 items-center rounded-lg border border-[#6D4B32] bg-[#322014] px-3.5 text-xs font-semibold text-[#FAF2E1]">
         Billetera...
       </span>
     ),

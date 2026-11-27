@@ -2,7 +2,18 @@
 
 import React, { useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { ArrowLeftRight, ShieldCheck, X } from "lucide-react";
+import { ArrowLeftRight, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   GameState,
   RESOURCE_INDEX,
@@ -107,57 +118,37 @@ export function TradeModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-panel p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-lg font-bold text-white">
-            <ArrowLeftRight className="h-5 w-5 text-amber-400" />
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ArrowLeftRight className="h-5 w-5 text-[#C97A16]" />
             Comercio de Recursos
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+          </DialogTitle>
+          <DialogDescription>
+            Intercambia cartas con el banco marítimo (4:1) o sella un trueque
+            directo con tu rival.
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-obsidian p-1">
-          <button
-            type="button"
-            onClick={() => setTab("bank")}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              tab === "bank"
-                ? "bg-surface text-white"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            Banco (4:1)
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("p2p")}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              tab === "p2p"
-                ? "bg-surface text-amber-300"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            Trueque con Rival
-          </button>
-        </div>
+        <Tabs
+          value={tab}
+          onValueChange={(val) => setTab(val === "p2p" ? "p2p" : "bank")}
+        >
+          <TabsList>
+            <TabsTrigger value="bank">Banco (4:1)</TabsTrigger>
+            <TabsTrigger value="p2p">Trueque con Rival</TabsTrigger>
+          </TabsList>
 
-        <div className="mt-5 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="mt-4 grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
+              <label className="mb-1 block text-xs font-bold text-[#5D432E]">
                 Entregas
               </label>
               <select
                 value={giveRes}
                 onChange={(e) => setGiveRes(e.target.value as Resource)}
-                className="w-full rounded-lg border border-slate-700 bg-obsidian px-3 py-2 text-sm text-white"
+                className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-medium text-[#23150D] focus:border-[#C97A16] focus:outline-none"
               >
                 {RESOURCES.map((r) => (
                   <option key={r} value={r}>
@@ -168,13 +159,13 @@ export function TradeModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
+              <label className="mb-1 block text-xs font-bold text-[#5D432E]">
                 Recibes
               </label>
               <select
                 value={wantRes}
                 onChange={(e) => setWantRes(e.target.value as Resource)}
-                className="w-full rounded-lg border border-slate-700 bg-obsidian px-3 py-2 text-sm text-white"
+                className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-medium text-[#23150D] focus:border-[#C97A16] focus:outline-none"
               >
                 {RESOURCES.map((r) => (
                   <option key={r} value={r}>
@@ -185,10 +176,31 @@ export function TradeModal({
             </div>
           </div>
 
-          {tab === "p2p" && (
+          <TabsContent value="bank" className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-[#DFC9A4] bg-[#F3E4C8] px-3.5 py-2.5 text-xs">
+              <span className="font-medium text-[#5D432E]">Tasa estándar</span>
+              <Badge variant="ocean">4 {RESOURCE_LABELS_ES[giveRes]} → 1 {RESOURCE_LABELS_ES[wantRes]}</Badge>
+            </div>
+
+            <Button
+              type="button"
+              variant="gold"
+              className="w-full"
+              disabled={!canBankTrade}
+              onClick={() => {
+                onBankTrade(giveRes, wantRes);
+                onClose();
+              }}
+            >
+              Cambiar 4 {RESOURCE_LABELS_ES[giveRes]} por 1{" "}
+              {RESOURCE_LABELS_ES[wantRes]}
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="p2p" className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">
+                <label className="mb-1 block text-xs font-bold text-[#5D432E]">
                   Cantidad que das
                 </label>
                 <input
@@ -197,11 +209,11 @@ export function TradeModal({
                   max={5}
                   value={giveAmount}
                   onChange={(e) => setGiveAmount(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-700 bg-obsidian px-3 py-2 text-sm text-white"
+                  className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-semibold text-[#23150D] focus:border-[#C97A16] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">
+                <label className="mb-1 block text-xs font-bold text-[#5D432E]">
                   Cantidad que pides
                 </label>
                 <input
@@ -210,58 +222,47 @@ export function TradeModal({
                   max={5}
                   value={wantAmount}
                   onChange={(e) => setWantAmount(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-700 bg-obsidian px-3 py-2 text-sm text-white"
+                  className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-semibold text-[#23150D] focus:border-[#C97A16] focus:outline-none"
                 />
               </div>
             </div>
-          )}
 
-          {errorMsg && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-              {errorMsg}
-            </div>
-          )}
+            <Separator />
 
-          {tab === "bank" ? (
-            <button
-              type="button"
-              disabled={!canBankTrade}
-              onClick={() => {
-                onBankTrade(giveRes, wantRes);
-                onClose();
-              }}
-              className="w-full rounded-xl bg-sky-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Cambiar 4 {RESOURCE_LABELS_ES[giveRes]} por 1{" "}
-              {RESOURCE_LABELS_ES[wantRes]}
-            </button>
-          ) : (
+            {errorMsg && (
+              <div className="rounded-lg border border-[#E3A09E] bg-[#FBE6E5] p-3 text-xs font-medium text-[#921D1A]">
+                {errorMsg}
+              </div>
+            )}
+
             <div className="space-y-2">
               {state.matchPda && isProgramConfigured() && (
-                <button
+                <Button
                   type="button"
+                  variant="gold"
+                  className="w-full"
                   disabled={!canRivalTrade || isSealing}
                   onClick={() => handleRivalTrade(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ShieldCheck className="h-4 w-4" />
                   {isSealing
                     ? "Sellando TradeOffer en Solana..."
                     : "Sellar Trueque en Solana Devnet"}
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                className="w-full"
                 disabled={!canRivalTrade || isSealing}
                 onClick={() => handleRivalTrade(false)}
-                className="w-full rounded-xl border border-slate-700 bg-surface py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500 disabled:opacity-40"
               >
                 Ejecutar Trueque Off-Chain (Rápido)
-              </button>
+              </Button>
             </div>
-          )}
-        </div>
-      </div>
-    </div>
+          </TabsContent>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
   );
 }
