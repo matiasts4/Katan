@@ -55,7 +55,69 @@ export interface Board3DSceneProps {
   onHexClick: (hexId: string) => void;
 }
 
-function createSettlementGeometry(): THREE.ExtrudeGeometry {
+const noopRaycast = () => null;
+
+function setPointerCursor(active: boolean) {
+  if (typeof document !== "undefined") {
+    document.body.style.cursor = active ? "pointer" : "auto";
+  }
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const clamped = Math.max(0, Math.min(1, t));
+  return 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
+}
+
+/**
+ * Smoothly animates newly placed buildings and roads dropping onto the board.
+ */
+function usePlacementSpring(dropHeight = 0.28, duration = 0.42) {
+  const groupRef = useRef<THREE.Group>(null);
+  const progressRef = useRef(0);
+
+  useFrame((_, delta) => {
+    const g = groupRef.current;
+    if (!g || progressRef.current >= 1) return;
+    progressRef.current = Math.min(
+      1,
+      progressRef.current + Math.min(delta, 0.05) / duration
+    );
+    const k = easeOutBack(progressRef.current);
+    g.position.y = (1 - Math.min(1, k)) * dropHeight;
+    const s = 0.72 + k * 0.28;
+    g.scale.set(s, s, s);
+  });
+
+  return groupRef;
+}
+
+function createRobberGeometry(): THREE.LatheGeometry {
+  const pts = [
+    new THREE.Vector2(0, 0),
+    new THREE.Vector2(0.17, 0),
+    new THREE.Vector2(0.17, 0.045),
+    new THREE.Vector2(0.125, 0.072),
+    new THREE.Vector2(0.098, 0.118),
+    new THREE.Vector2(0.15, 0.26),
+    new THREE.Vector2(0.132, 0.44),
+    new THREE.Vector2(0.075, 0.505),
+    new THREE.Vector2(0.106, 0.595),
+    new THREE.Vector2(0.092, 0.675),
+    new THREE.Vector2(0.042, 0.72),
+    new THREE.Vector2(0, 0.73),
+  ];
+  const geom = new THREE.LatheGeometry(pts, 28);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+function createSettlementGhostGeometry(): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(-0.105, 0);
   shape.lineTo(0.105, 0);
@@ -72,49 +134,6 @@ function createSettlementGeometry(): THREE.ExtrudeGeometry {
     bevelSegments: 2,
   });
   geom.translate(0, 0, -0.1);
-  geom.computeVertexNormals();
-  return geom;
-}
-
-function createCityGeometry(): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.155, 0);
-  shape.lineTo(0.155, 0);
-  shape.lineTo(0.155, 0.135);
-  shape.lineTo(0.015, 0.135);
-  shape.lineTo(0.015, 0.255);
-  shape.lineTo(-0.07, 0.365);
-  shape.lineTo(-0.155, 0.255);
-  shape.closePath();
-
-  const geom = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.22,
-    bevelEnabled: true,
-    bevelThickness: 0.014,
-    bevelSize: 0.012,
-    bevelSegments: 2,
-  });
-  geom.translate(0, 0, -0.11);
-  geom.computeVertexNormals();
-  return geom;
-}
-
-function createRobberGeometry(): THREE.LatheGeometry {
-  const pts = [
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(0.165, 0),
-    new THREE.Vector2(0.165, 0.045),
-    new THREE.Vector2(0.12, 0.068),
-    new THREE.Vector2(0.098, 0.11),
-    new THREE.Vector2(0.145, 0.25),
-    new THREE.Vector2(0.125, 0.43),
-    new THREE.Vector2(0.075, 0.5),
-    new THREE.Vector2(0.102, 0.585),
-    new THREE.Vector2(0.088, 0.66),
-    new THREE.Vector2(0.04, 0.705),
-    new THREE.Vector2(0, 0.715),
-  ];
-  const geom = new THREE.LatheGeometry(pts, 28);
   geom.computeVertexNormals();
   return geom;
 }
@@ -154,14 +173,10 @@ function createOctagonFrameGeometry(
   return geom;
 }
 
-function setPointerCursor(active: boolean) {
-  if (typeof document !== "undefined") {
-    document.body.style.cursor = active ? "pointer" : "auto";
-  }
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
+function shadeHexColor(hex: string, factor: number): string {
+  const c = new THREE.Color(hex);
+  c.multiplyScalar(factor);
+  return `#${c.getHexString()}`;
 }
 
 function CameraController({
@@ -183,11 +198,11 @@ function CameraController({
     let pos: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 11.2, 1.35]
-          : [0, 7.8, 0.95]
+          ? [0, 11.4, 1.35]
+          : [0, 7.9, 0.95]
         : isClassic
-        ? [0, 7.1, 8.15]
-        : [0, 5.05, 5.85];
+        ? [0, 7.2, 8.25]
+        : [0, 5.15, 5.95];
 
     if (isVictory) {
       pos = isClassic ? [0.6, 4.9, 5.6] : [0.4, 3.3, 3.85];
@@ -196,11 +211,11 @@ function CameraController({
     const target: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 0, 0.18]
-          : [0, 0, 0.12]
+          ? [0, 0, 0.24]
+          : [0, 0, 0.2]
         : isClassic
-        ? [0, -0.08, 0.22]
-        : [0, -0.08, 0.18];
+        ? [0, -0.08, 0.34]
+        : [0, -0.08, 0.28];
 
     camera.position.set(pos[0], pos[1], pos[2]);
     if (controlsRef.current) {
@@ -228,11 +243,38 @@ function toDieFace(n: number | undefined): DieFaceValue {
   return 1;
 }
 
-const noopRaycast = () => null;
+/**
+ * Seamlessly drifting water material that gently brings the turquoise sea to life.
+ */
+function AnimatedOceanMesh({
+  seaRadius,
+  waterTex,
+}: {
+  seaRadius: number;
+  waterTex: THREE.CanvasTexture | null;
+}) {
+  useFrame((_, delta) => {
+    if (!waterTex) return;
+    const dt = Math.min(delta, 0.05);
+    waterTex.offset.x = (waterTex.offset.x + dt * 0.009) % 1;
+    waterTex.offset.y = (waterTex.offset.y + dt * 0.005) % 1;
+  });
+
+  return (
+    <mesh
+      position={[0, -0.065, 0]}
+      rotation={[0, Math.PI / 8, 0]}
+      receiveShadow
+    >
+      <cylinderGeometry args={[seaRadius + 0.05, seaRadius + 0.07, 0.05, 8]} />
+      <meshStandardMaterial map={waterTex} roughness={0.34} metalness={0.08} />
+    </mesh>
+  );
+}
 
 /**
- * Tabletop-sized wooden dice that scoop up from their previous spots on the hex board,
- * shake together mid-air, and tumble down onto fresh landing spots with exact result faces.
+ * Smooth, spin-free artisan 3D dice animated with shortest-arc quaternion slerp,
+ * gentle mid-air hover tilt, cushioned bounce, and dynamic board contact shadows.
  */
 function AnimatedDice3D({
   dice,
@@ -247,6 +289,8 @@ function AnimatedDice3D({
   const die2YawRef = useRef<THREE.Group>(null);
   const die1MeshRef = useRef<THREE.Mesh>(null);
   const die2MeshRef = useRef<THREE.Mesh>(null);
+  const shadow1Ref = useRef<THREE.Mesh>(null);
+  const shadow2Ref = useRef<THREE.Mesh>(null);
   const ring1Ref = useRef<THREE.Mesh>(null);
   const ring2Ref = useRef<THREE.Mesh>(null);
 
@@ -258,14 +302,23 @@ function AnimatedDice3D({
     getDiceLandingSpots(Math.max(1, rollSeq), mode)
   );
 
+  const startQ1Ref = useRef(new THREE.Quaternion());
+  const endQ1Ref = useRef(new THREE.Quaternion());
+  const curQ1Ref = useRef(new THREE.Quaternion());
+  const startQ2Ref = useRef(new THREE.Quaternion());
+  const endQ2Ref = useRef(new THREE.Quaternion());
+  const curQ2Ref = useRef(new THREE.Quaternion());
+  const tiltQRef = useRef(new THREE.Quaternion());
+  const scratchEulerRef = useRef(new THREE.Euler(0, 0, 0, "XYZ"));
+
   const animRef = useRef({
     active: false,
-    elapsed: 1.35,
-    duration: 1.35,
+    elapsed: 1.55,
+    duration: 1.55,
   });
 
   const dieSize = mode === "quick" ? 0.24 : 0.27;
-  const restHeight = 0.095 + dieSize / 2;
+  const restHeight = 0.096 + dieSize / 2;
 
   const face1 = toDieFace(dice?.[0]);
   const face2 = toDieFace(dice?.[1]);
@@ -276,8 +329,8 @@ function AnimatedDice3D({
         const tex = getDieFaceTexture(face, "ivory");
         return new THREE.MeshStandardMaterial({
           map: tex ?? undefined,
-          roughness: 0.36,
-          metalness: 0.04,
+          roughness: 0.34,
+          metalness: 0.05,
         });
       }),
     []
@@ -289,8 +342,8 @@ function AnimatedDice3D({
         const tex = getDieFaceTexture(face, "amber");
         return new THREE.MeshStandardMaterial({
           map: tex ?? undefined,
-          roughness: 0.36,
-          metalness: 0.05,
+          roughness: 0.34,
+          metalness: 0.06,
         });
       }),
     []
@@ -304,7 +357,14 @@ function AnimatedDice3D({
   }, [ivoryMaterials, amberMaterials]);
 
   useEffect(() => {
+    const [rx1, ry1, rz1] = getDieFaceEuler(face1);
+    const [rx2, ry2, rz2] = getDieFaceEuler(face2);
+
     if (rollSeq <= 0 || dice === null) {
+      endQ1Ref.current.setFromEuler(new THREE.Euler(rx1, ry1, rz1, "XYZ"));
+      startQ1Ref.current.copy(endQ1Ref.current);
+      endQ2Ref.current.setFromEuler(new THREE.Euler(rx2, ry2, rz2, "XYZ"));
+      startQ2Ref.current.copy(endQ2Ref.current);
       animRef.current.active = false;
       animRef.current.elapsed = animRef.current.duration;
       lastSeqRef.current = rollSeq;
@@ -312,12 +372,17 @@ function AnimatedDice3D({
     }
 
     if (rollSeq !== lastSeqRef.current) {
+      startQ1Ref.current.copy(endQ1Ref.current);
+      startQ2Ref.current.copy(endQ2Ref.current);
+      endQ1Ref.current.setFromEuler(new THREE.Euler(rx1, ry1, rz1, "XYZ"));
+      endQ2Ref.current.setFromEuler(new THREE.Euler(rx2, ry2, rz2, "XYZ"));
+
       const nextSpots = getDiceLandingSpots(rollSeq, mode);
       prevSpotsRef.current =
         lastSeqRef.current === 0
           ? {
-              die1: [-0.25, 0.35],
-              die2: [0.25, 0.35],
+              die1: [-0.24, 0.32],
+              die2: [0.24, 0.32],
               yaw1: 0,
               yaw2: 0,
             }
@@ -327,7 +392,7 @@ function AnimatedDice3D({
       animRef.current.active = true;
       animRef.current.elapsed = 0;
     }
-  }, [rollSeq, dice, mode]);
+  }, [rollSeq, dice, mode, face1, face2]);
 
   useFrame((_, delta) => {
     if (dice === null) return;
@@ -346,50 +411,98 @@ function AnimatedDice3D({
     const phase = sampleDiceRollPhase(t);
     const prev = prevSpotsRef.current;
     const target = targetSpotsRef.current;
+    const gatherZCenter = 0.2;
 
-    const [rx1, ry1, rz1] = getDieFaceEuler(face1);
-    const [rx2, ry2, rz2] = getDieFaceEuler(face2);
-    const gatherYCenter = 0.22;
-
+    // Die 1: shortest-arc quaternion slerp + gentle mid-air hover tilt (zero spin)
+    const x1 = lerp(
+      lerp(prev.die1[0], target.die1[0], phase.blendToTarget),
+      -0.19 + phase.shakeX,
+      phase.gatherFactor
+    );
+    const z1 = lerp(
+      lerp(prev.die1[1], target.die1[1], phase.blendToTarget),
+      gatherZCenter + phase.shakeZ,
+      phase.gatherFactor
+    );
     if (die1YawRef.current && die1MeshRef.current) {
-      const baseX = lerp(prev.die1[0], target.die1[0], phase.blendToTarget);
-      const baseZ = lerp(prev.die1[1], target.die1[1], phase.blendToTarget);
-      const x = lerp(baseX, -0.2 + phase.shakeX, phase.gatherFactor);
-      const z = lerp(baseZ, gatherYCenter + phase.shakeZ, phase.gatherFactor);
-
-      die1YawRef.current.position.set(x, restHeight + phase.liftHeight, z);
+      die1YawRef.current.position.set(x1, restHeight + phase.liftHeight, z1);
       die1YawRef.current.rotation.set(
         0,
-        lerp(prev.yaw1, target.yaw1, phase.blendToTarget) +
-          phase.spinRemain * Math.PI * 2,
+        lerp(prev.yaw1, target.yaw1, phase.blendToTarget),
         0
       );
-      die1MeshRef.current.rotation.set(
-        rx1 + phase.spinRemain * Math.PI * 6,
-        ry1 + phase.spinRemain * Math.PI * 4,
-        rz1 + phase.spinRemain * Math.PI * 2
+      curQ1Ref.current.slerpQuaternions(
+        startQ1Ref.current,
+        endQ1Ref.current,
+        phase.faceBlend
       );
+      scratchEulerRef.current.set(
+        phase.tiltWave * 0.24,
+        0,
+        phase.tiltWave * 0.14,
+        "XYZ"
+      );
+      tiltQRef.current.setFromEuler(scratchEulerRef.current);
+      die1MeshRef.current.quaternion
+        .copy(curQ1Ref.current)
+        .multiply(tiltQRef.current);
     }
 
+    // Die 2: shortest-arc quaternion slerp + mirrored gentle hover tilt (zero spin)
+    const x2 = lerp(
+      lerp(prev.die2[0], target.die2[0], phase.blendToTarget),
+      0.19 - phase.shakeX,
+      phase.gatherFactor
+    );
+    const z2 = lerp(
+      lerp(prev.die2[1], target.die2[1], phase.blendToTarget),
+      gatherZCenter - phase.shakeZ,
+      phase.gatherFactor
+    );
     if (die2YawRef.current && die2MeshRef.current) {
-      const baseX = lerp(prev.die2[0], target.die2[0], phase.blendToTarget);
-      const baseZ = lerp(prev.die2[1], target.die2[1], phase.blendToTarget);
-      const x = lerp(baseX, 0.2 - phase.shakeX, phase.gatherFactor);
-      const z = lerp(baseZ, gatherYCenter - phase.shakeZ, phase.gatherFactor);
-
-      die2YawRef.current.position.set(x, restHeight + phase.liftHeight * 1.03, z);
+      die2YawRef.current.position.set(
+        x2,
+        restHeight + phase.liftHeight * 1.02,
+        z2
+      );
       die2YawRef.current.rotation.set(
         0,
-        lerp(prev.yaw2, target.yaw2, phase.blendToTarget) -
-          phase.spinRemain * Math.PI * 2,
+        lerp(prev.yaw2, target.yaw2, phase.blendToTarget),
         0
       );
-      die2MeshRef.current.rotation.set(
-        rx2 - phase.spinRemain * Math.PI * 4,
-        ry2 + phase.spinRemain * Math.PI * 6,
-        rz2 + phase.spinRemain * Math.PI * 4
+      curQ2Ref.current.slerpQuaternions(
+        startQ2Ref.current,
+        endQ2Ref.current,
+        phase.faceBlend
       );
+      scratchEulerRef.current.set(
+        -phase.tiltWave * 0.22,
+        0,
+        -phase.tiltWave * 0.16,
+        "XYZ"
+      );
+      tiltQRef.current.setFromEuler(scratchEulerRef.current);
+      die2MeshRef.current.quaternion
+        .copy(curQ2Ref.current)
+        .multiply(tiltQRef.current);
     }
+
+    const updateShadow = (
+      mesh: THREE.Mesh | null,
+      sx: number,
+      sz: number,
+      lift: number
+    ) => {
+      if (!mesh) return;
+      mesh.position.set(sx, 0.097, sz);
+      const scale = 1 + lift * 0.24;
+      mesh.scale.set(scale, scale, 1);
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0.08, 0.34 - lift * 0.12);
+    };
+
+    updateShadow(shadow1Ref.current, x1, z1, phase.liftHeight);
+    updateShadow(shadow2Ref.current, x2, z2, phase.liftHeight);
 
     const updateRipple = (
       mesh: THREE.Mesh | null,
@@ -399,10 +512,10 @@ function AnimatedDice3D({
       if (phase.impactPulse > 0) {
         mesh.visible = true;
         mesh.position.set(spot[0], 0.101, spot[1]);
-        const s = 0.7 + phase.impactPulse * 1.15;
+        const s = 0.72 + phase.impactPulse * 1.05;
         mesh.scale.set(s, s, 1);
         const mat = mesh.material as THREE.MeshBasicMaterial;
-        mat.opacity = (1 - phase.impactPulse) * 0.72;
+        mat.opacity = (1 - phase.impactPulse) * 0.65;
       } else {
         mesh.visible = false;
       }
@@ -418,6 +531,40 @@ function AnimatedDice3D({
 
   return (
     <group>
+      {/* Dynamic soft board contact shadows */}
+      <mesh
+        ref={shadow1Ref}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={noopRaycast}
+      >
+        <circleGeometry args={[dieSize * 0.68, 20]} />
+        <meshBasicMaterial
+          color="#160B05"
+          transparent
+          opacity={0.34}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-1}
+          polygonOffsetUnits={-1}
+        />
+      </mesh>
+      <mesh
+        ref={shadow2Ref}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={noopRaycast}
+      >
+        <circleGeometry args={[dieSize * 0.68, 20]} />
+        <meshBasicMaterial
+          color="#160B05"
+          transparent
+          opacity={0.34}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-1}
+          polygonOffsetUnits={-1}
+        />
+      </mesh>
+
       <mesh
         ref={ring1Ref}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -480,6 +627,98 @@ function AnimatedDice3D({
   );
 }
 
+function WindmillProp({
+  position,
+  scale,
+  rotationY,
+}: {
+  position: [number, number, number];
+  scale: number;
+  rotationY: number;
+}) {
+  const sailsRef = useRef<THREE.Group>(null);
+  useFrame((_, delta) => {
+    if (!sailsRef.current) return;
+    sailsRef.current.rotation.z -= Math.min(delta, 0.05) * 0.9;
+  });
+
+  return (
+    <group position={position} scale={scale} rotation={[0, rotationY, 0]}>
+      <mesh position={[0, 0.07, 0]} castShadow>
+        <cylinderGeometry args={[0.042, 0.062, 0.14, 8]} />
+        <meshStandardMaterial color="#8A5830" roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.155, 0]} castShadow>
+        <coneGeometry args={[0.055, 0.055, 8]} />
+        <meshStandardMaterial color="#613B1E" roughness={0.85} />
+      </mesh>
+      <group ref={sailsRef} position={[0, 0.125, 0.048]}>
+        {[0, Math.PI / 2].map((ang, i) => (
+          <group key={i} rotation={[0, 0, ang]}>
+            <mesh>
+              <boxGeometry args={[0.012, 0.18, 0.008]} />
+              <meshStandardMaterial color="#59351C" roughness={0.8} />
+            </mesh>
+            <mesh position={[0.014, 0.045, 0.004]}>
+              <boxGeometry args={[0.022, 0.065, 0.004]} />
+              <meshStandardMaterial color="#FAF0DA" roughness={0.7} />
+            </mesh>
+            <mesh position={[-0.014, -0.045, 0.004]}>
+              <boxGeometry args={[0.022, 0.065, 0.004]} />
+              <meshStandardMaterial color="#FAF0DA" roughness={0.7} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+    </group>
+  );
+}
+
+function PineTreeProp({
+  position,
+  scale,
+  rotationY,
+  phase,
+}: {
+  position: [number, number, number];
+  scale: number;
+  rotationY: number;
+  phase: number;
+}) {
+  const swayRef = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (!swayRef.current) return;
+    swayRef.current.rotation.z =
+      Math.sin(clock.getElapsedTime() * 1.4 + phase) * 0.032;
+  });
+
+  return (
+    <group
+      ref={swayRef}
+      position={position}
+      scale={scale}
+      rotation={[0, rotationY, 0]}
+    >
+      <mesh position={[0, 0.042, 0]} castShadow>
+        <cylinderGeometry args={[0.022, 0.03, 0.088, 6]} />
+        <meshStandardMaterial color="#5A371E" roughness={0.86} />
+      </mesh>
+      <mesh position={[0, 0.115, 0]} castShadow>
+        <coneGeometry args={[0.095, 0.15, 7]} />
+        <meshStandardMaterial color="#195226" roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 0.185, 0]} castShadow>
+        <coneGeometry args={[0.072, 0.13, 7]} />
+        <meshStandardMaterial color="#236B35" roughness={0.75} />
+      </mesh>
+      <mesh position={[0, 0.245, 0]} castShadow>
+        <coneGeometry args={[0.046, 0.095, 7]} />
+        <meshStandardMaterial color="#318A46" roughness={0.72} />
+      </mesh>
+    </group>
+  );
+}
+
 function TerrainMiniatureProps({
   terrain,
   q,
@@ -500,91 +739,129 @@ function TerrainMiniatureProps({
   const offsets = useMemo(() => getTilePropPositions(q, r, count), [q, r, count]);
 
   return (
-    <group position={[0, 0.085, 0]}>
-      {offsets.map((off, idx) => (
-        <group
-          key={idx}
-          position={[off.dx, 0, off.dz]}
-          scale={off.scale}
-          rotation={[0, off.rotationY, 0]}
-        >
-          {terrain === "wood" && (
-            <>
-              <mesh position={[0, 0.045, 0]} castShadow>
-                <cylinderGeometry args={[0.022, 0.028, 0.09, 6]} />
-                <meshStandardMaterial color="#5C3A21" roughness={0.85} />
-              </mesh>
-              <mesh position={[0, 0.13, 0]} castShadow>
-                <coneGeometry args={[0.095, 0.17, 7]} />
-                <meshStandardMaterial color="#1D592B" roughness={0.75} />
-              </mesh>
-              <mesh position={[0, 0.21, 0]} castShadow>
-                <coneGeometry args={[0.068, 0.125, 7]} />
-                <meshStandardMaterial color="#2D7E3F" roughness={0.72} />
-              </mesh>
-            </>
-          )}
+    <group position={[0, 0.09, 0]}>
+      {offsets.map((off, idx) => {
+        if (terrain === "wood") {
+          return (
+            <PineTreeProp
+              key={idx}
+              position={[off.dx, 0, off.dz]}
+              scale={off.scale}
+              rotationY={off.rotationY}
+              phase={idx * 0.9 + q + r}
+            />
+          );
+        }
 
-          {terrain === "ore" && (
-            <>
-              <mesh position={[0, 0.1, 0]} castShadow>
-                <coneGeometry args={[0.125, 0.21, 5]} />
-                <meshStandardMaterial color="#585F6B" roughness={0.85} />
-              </mesh>
-              <mesh position={[0, 0.17, 0]}>
-                <coneGeometry args={[0.048, 0.075, 5]} />
-                <meshStandardMaterial color="#EEF4FA" roughness={0.55} />
-              </mesh>
-            </>
-          )}
+        if (terrain === "wheat" && idx === 0) {
+          return (
+            <WindmillProp
+              key={idx}
+              position={[off.dx, 0, off.dz]}
+              scale={off.scale * 0.92}
+              rotationY={off.rotationY}
+            />
+          );
+        }
 
-          {terrain === "brick" && (
-            <mesh position={[0, 0.04, 0]} castShadow>
-              <cylinderGeometry args={[0.085, 0.125, 0.085, 6]} />
-              <meshStandardMaterial color="#BA4A2B" roughness={0.82} />
-            </mesh>
-          )}
+        return (
+          <group
+            key={idx}
+            position={[off.dx, 0, off.dz]}
+            scale={off.scale}
+            rotation={[0, off.rotationY, 0]}
+          >
+            {terrain === "ore" && (
+              <>
+                <mesh position={[0, 0.1, 0]} castShadow>
+                  <coneGeometry args={[0.125, 0.21, 5]} />
+                  <meshStandardMaterial color="#585F6B" roughness={0.85} />
+                </mesh>
+                <mesh position={[0, 0.172, 0]}>
+                  <coneGeometry args={[0.048, 0.075, 5]} />
+                  <meshStandardMaterial color="#EEF4FA" roughness={0.5} />
+                </mesh>
+                <mesh position={[0.055, 0.065, 0.04]} rotation={[0.3, 0.4, -0.35]}>
+                  <octahedronGeometry args={[0.036, 0]} />
+                  <meshStandardMaterial
+                    color="#7DD3FC"
+                    roughness={0.22}
+                    metalness={0.72}
+                  />
+                </mesh>
+              </>
+            )}
 
-          {terrain === "wheat" && (
-            <>
-              <mesh position={[0, 0.038, 0]} castShadow>
-                <cylinderGeometry args={[0.07, 0.09, 0.075, 8]} />
-                <meshStandardMaterial color="#E0A624" roughness={0.76} />
-              </mesh>
-              <mesh position={[0, 0.08, 0]}>
-                <coneGeometry args={[0.058, 0.05, 8]} />
-                <meshStandardMaterial color="#F6CE52" roughness={0.7} />
-              </mesh>
-            </>
-          )}
+            {terrain === "brick" && (
+              <>
+                <mesh position={[0, 0.04, 0]} castShadow>
+                  <cylinderGeometry args={[0.082, 0.125, 0.082, 6]} />
+                  <meshStandardMaterial color="#B54829" roughness={0.82} />
+                </mesh>
+                <mesh position={[0.04, 0.035, 0.07]} castShadow>
+                  <boxGeometry args={[0.048, 0.028, 0.028]} />
+                  <meshStandardMaterial color="#D46642" roughness={0.74} />
+                </mesh>
+                <mesh position={[0.045, 0.06, 0.068]} rotation={[0, 0.3, 0]}>
+                  <boxGeometry args={[0.042, 0.024, 0.024]} />
+                  <meshStandardMaterial color="#9C361B" roughness={0.74} />
+                </mesh>
+              </>
+            )}
 
-          {terrain === "sheep" && (
-            <group position={[0, 0.045, 0]}>
-              <mesh castShadow>
-                <sphereGeometry args={[0.058, 10, 10]} />
-                <meshStandardMaterial color="#FFFDF7" roughness={0.85} />
-              </mesh>
-              <mesh position={[0.052, 0.015, 0]}>
-                <sphereGeometry args={[0.025, 8, 8]} />
-                <meshStandardMaterial color="#382A22" roughness={0.8} />
-              </mesh>
-            </group>
-          )}
+            {terrain === "wheat" && (
+              <>
+                <mesh position={[0, 0.038, 0]} castShadow>
+                  <cylinderGeometry args={[0.068, 0.09, 0.075, 8]} />
+                  <meshStandardMaterial color="#DDA020" roughness={0.76} />
+                </mesh>
+                <mesh position={[0, 0.042, 0]}>
+                  <cylinderGeometry args={[0.058, 0.058, 0.016, 8]} />
+                  <meshStandardMaterial color="#8A5518" roughness={0.8} />
+                </mesh>
+                <mesh position={[0, 0.08, 0]}>
+                  <coneGeometry args={[0.056, 0.05, 8]} />
+                  <meshStandardMaterial color="#F6CE52" roughness={0.68} />
+                </mesh>
+              </>
+            )}
 
-          {terrain === "desert" && (
-            <group position={[0, 0.05, 0]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.02, 0.026, 0.12, 7]} />
-                <meshStandardMaterial color="#4D7E3A" roughness={0.8} />
-              </mesh>
-              <mesh position={[0.03, 0.015, 0]} rotation={[0, 0, -0.45]}>
-                <cylinderGeometry args={[0.012, 0.015, 0.06, 6]} />
-                <meshStandardMaterial color="#4D7E3A" roughness={0.8} />
-              </mesh>
-            </group>
-          )}
-        </group>
-      ))}
+            {terrain === "sheep" && (
+              <group position={[0, 0.045, 0]}>
+                <mesh castShadow>
+                  <sphereGeometry args={[0.055, 10, 10]} />
+                  <meshStandardMaterial color="#FFFDF7" roughness={0.86} />
+                </mesh>
+                <mesh position={[-0.025, 0.018, 0.02]}>
+                  <sphereGeometry args={[0.035, 8, 8]} />
+                  <meshStandardMaterial color="#FAF5E6" roughness={0.86} />
+                </mesh>
+                <mesh position={[0.052, 0.015, 0]}>
+                  <sphereGeometry args={[0.026, 8, 8]} />
+                  <meshStandardMaterial color="#382A22" roughness={0.8} />
+                </mesh>
+              </group>
+            )}
+
+            {terrain === "desert" && (
+              <group position={[0, 0.05, 0]}>
+                <mesh castShadow>
+                  <cylinderGeometry args={[0.02, 0.026, 0.12, 7]} />
+                  <meshStandardMaterial color="#4D7E3A" roughness={0.8} />
+                </mesh>
+                <mesh position={[0.03, 0.015, 0]} rotation={[0, 0, -0.45]}>
+                  <cylinderGeometry args={[0.012, 0.015, 0.06, 6]} />
+                  <meshStandardMaterial color="#4D7E3A" roughness={0.8} />
+                </mesh>
+                <mesh position={[-0.045, -0.022, 0.04]}>
+                  <dodecahedronGeometry args={[0.032, 0]} />
+                  <meshStandardMaterial color="#A8895C" roughness={0.88} />
+                </mesh>
+              </group>
+            )}
+          </group>
+        );
+      })}
     </group>
   );
 }
@@ -604,7 +881,8 @@ function HarvestPopBadge({
 
   useFrame(({ clock }) => {
     if (!groupRef.current) return;
-    groupRef.current.position.y = 0.56 + Math.sin(clock.getElapsedTime() * 4.5) * 0.06;
+    groupRef.current.position.y =
+      0.56 + Math.sin(clock.getElapsedTime() * 4.5) * 0.06;
   });
 
   if (!tex) return null;
@@ -624,20 +902,16 @@ function HarvestPopBadge({
 function HexTileMesh({
   hex,
   hexSize,
-  hasRobber,
   isRobberTarget,
   isHotDice,
   harvestBadges,
-  robberGeometry,
   onHexClick,
 }: {
   hex: HexTile;
   hexSize: number;
-  hasRobber: boolean;
   isRobberTarget: boolean;
   isHotDice: boolean;
   harvestBadges: HexHarvestBadge[];
-  robberGeometry: THREE.LatheGeometry;
   onHexClick: (hexId: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -650,9 +924,6 @@ function HexTileMesh({
     [hex.numberToken]
   );
 
-  const robberPos: [number, number, number] =
-    hex.numberToken !== null ? [0.28, 0.095, 0.22] : [0.02, 0.09, 0.02];
-
   const glowColor =
     harvestBadges.length === 1
       ? harvestBadges[0].color
@@ -662,7 +933,7 @@ function HexTileMesh({
 
   return (
     <group position={[wx, 0, wz]}>
-      {/* Coastal seafoam ripple & earthy cliff base */}
+      {/* Coastal seafoam ripple (zero Z-fighting via depthWrite=false + polygonOffset) */}
       <mesh
         position={[0, -0.032, 0]}
         rotation={[-Math.PI / 2, 0, Math.PI / 6]}
@@ -680,6 +951,7 @@ function HexTileMesh({
         />
       </mesh>
 
+      {/* Earthy coastal cliff skirt */}
       <mesh position={[0, -0.065, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[0.985, 1.045, 0.21, 6]} />
         <meshStandardMaterial color="#59412D" roughness={0.85} />
@@ -774,8 +1046,8 @@ function HexTileMesh({
       {hex.numberToken !== null && numberTex && (
         <group position={[0, 0.098, 0]}>
           <mesh castShadow receiveShadow>
-            <cylinderGeometry args={[0.3, 0.312, 0.048, 32]} />
-            <meshStandardMaterial color="#E6CE9D" roughness={0.5} />
+            <cylinderGeometry args={[0.3, 0.314, 0.048, 32]} />
+            <meshStandardMaterial color="#DFC38D" roughness={0.48} metalness={0.08} />
           </mesh>
           <mesh position={[0, 0.026, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
             <circleGeometry args={[0.295, 32]} />
@@ -797,18 +1069,99 @@ function HexTileMesh({
           )}
         </group>
       )}
+    </group>
+  );
+}
 
-      {hasRobber && (
-        <group position={robberPos}>
-          <mesh position={[0, 0.012, 0]} receiveShadow>
-            <cylinderGeometry args={[0.19, 0.2, 0.024, 24]} />
-            <meshStandardMaterial color="#EFE0BE" roughness={0.5} />
-          </mesh>
-          <mesh geometry={robberGeometry} position={[0, 0.02, 0]} castShadow receiveShadow>
-            <meshStandardMaterial color="#736353" roughness={0.48} metalness={0.05} />
-          </mesh>
-        </group>
-      )}
+/**
+ * Animated obsidian robber pawn that hops smoothly in a parabolic arc between hexes.
+ */
+function AnimatedRobber3D({
+  hex,
+  hexSize,
+  robberGeometry,
+  isSelectingTarget,
+}: {
+  hex: HexTile | undefined;
+  hexSize: number;
+  robberGeometry: THREE.LatheGeometry;
+  isSelectingTarget: boolean;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const [targetX, targetZ] = useMemo(() => {
+    if (!hex) return [0, 0];
+    const [wx, wz] = toWorldXZ(hex.cx, hex.cy, hexSize);
+    const dx = hex.numberToken !== null ? 0.3 : 0.02;
+    const dz = hex.numberToken !== null ? 0.22 : 0.02;
+    return [wx + dx, wz + dz];
+  }, [hex, hexSize]);
+
+  const initializedRef = useRef(false);
+  const fromPosRef = useRef<[number, number]>([targetX, targetZ]);
+  const toPosRef = useRef<[number, number]>([targetX, targetZ]);
+  const hopProgressRef = useRef(1);
+
+  useEffect(() => {
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      fromPosRef.current = [targetX, targetZ];
+      toPosRef.current = [targetX, targetZ];
+      hopProgressRef.current = 1;
+      if (groupRef.current) {
+        groupRef.current.position.set(targetX, 0.095, targetZ);
+      }
+      return;
+    }
+
+    if (
+      Math.hypot(
+        toPosRef.current[0] - targetX,
+        toPosRef.current[1] - targetZ
+      ) > 0.02
+    ) {
+      fromPosRef.current = [...toPosRef.current];
+      toPosRef.current = [targetX, targetZ];
+      hopProgressRef.current = 0;
+    }
+  }, [targetX, targetZ]);
+
+  useFrame(({ clock }, delta) => {
+    const g = groupRef.current;
+    if (!g) return;
+    if (hopProgressRef.current < 1) {
+      hopProgressRef.current = Math.min(
+        1,
+        hopProgressRef.current + Math.min(delta, 0.05) / 0.55
+      );
+      const u = hopProgressRef.current;
+      const ease = u * u * (3 - 2 * u);
+      const x = lerp(fromPosRef.current[0], toPosRef.current[0], ease);
+      const z = lerp(fromPosRef.current[1], toPosRef.current[1], ease);
+      const arc = Math.sin(u * Math.PI) * 0.62;
+      g.position.set(x, 0.095 + arc, z);
+    } else {
+      const idleBob = isSelectingTarget
+        ? Math.sin(clock.getElapsedTime() * 5.2) * 0.045
+        : 0;
+      g.position.set(toPosRef.current[0], 0.095 + Math.max(0, idleBob), toPosRef.current[1]);
+    }
+  });
+
+  if (!hex) return null;
+
+  return (
+    <group ref={groupRef} position={[targetX, 0.095, targetZ]}>
+      <mesh position={[0, 0.012, 0]} receiveShadow>
+        <cylinderGeometry args={[0.195, 0.21, 0.024, 24]} />
+        <meshStandardMaterial color="#EFE0BE" roughness={0.5} />
+      </mesh>
+      <mesh position={[0, 0.028, 0]} castShadow>
+        <cylinderGeometry args={[0.145, 0.16, 0.018, 24]} />
+        <meshStandardMaterial color="#C89643" roughness={0.35} metalness={0.48} />
+      </mesh>
+      <mesh geometry={robberGeometry} position={[0, 0.032, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#2D2724" roughness={0.4} metalness={0.18} />
+      </mesh>
     </group>
   );
 }
@@ -842,14 +1195,208 @@ function PulsingBeacon({
   );
 }
 
+/**
+ * Multi-part detailed miniature cottage for player settlements.
+ */
+function SettlementPiece3D({ ownerColor }: { ownerColor: string }) {
+  const springRef = usePlacementSpring(0.28, 0.42);
+  const roofColor = useMemo(() => shadeHexColor(ownerColor, 0.68), [ownerColor]);
+
+  return (
+    <group position={[0, 0.088, 0]}>
+      <group ref={springRef}>
+        {/* Cobblestone octagon foundation & dark shadow rim */}
+        <mesh position={[0, 0.01, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.15, 0.165, 0.022, 8]} />
+          <meshStandardMaterial color="#6F665C" roughness={0.78} />
+        </mesh>
+
+        {/* Main cottage body */}
+        <mesh position={[0, 0.08, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.195, 0.12, 0.17]} />
+          <meshStandardMaterial
+            color={ownerColor}
+            roughness={0.4}
+            metalness={0.08}
+          />
+        </mesh>
+
+        {/* Warm cream timber corner trim posts */}
+        {[
+          [-0.095, -0.082],
+          [0.095, -0.082],
+          [-0.095, 0.082],
+          [0.095, 0.082],
+        ].map(([cx, cz], idx) => (
+          <mesh key={idx} position={[cx, 0.08, cz]} castShadow>
+            <boxGeometry args={[0.02, 0.125, 0.02]} />
+            <meshStandardMaterial color="#F1E2C5" roughness={0.62} />
+          </mesh>
+        ))}
+
+        {/* Front dark oak door & warm glowing amber window */}
+        <mesh position={[-0.032, 0.062, 0.088]}>
+          <boxGeometry args={[0.044, 0.075, 0.01]} />
+          <meshStandardMaterial color="#3E2312" roughness={0.78} />
+        </mesh>
+        <mesh position={[0.042, 0.084, 0.088]}>
+          <boxGeometry args={[0.042, 0.04, 0.01]} />
+          <meshStandardMaterial
+            color="#FCD34D"
+            emissive="#F59E0B"
+            emissiveIntensity={0.5}
+            roughness={0.3}
+          />
+        </mesh>
+
+        {/* Overhanging two-slope gable roof + ridge beam */}
+        <mesh
+          position={[0, 0.168, 0.052]}
+          rotation={[0.66, 0, 0]}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[0.23, 0.024, 0.145]} />
+          <meshStandardMaterial color={roofColor} roughness={0.5} metalness={0.08} />
+        </mesh>
+        <mesh
+          position={[0, 0.168, -0.052]}
+          rotation={[-0.66, 0, 0]}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[0.23, 0.024, 0.145]} />
+          <meshStandardMaterial color={roofColor} roughness={0.5} metalness={0.08} />
+        </mesh>
+        <mesh position={[0, 0.212, 0]} castShadow>
+          <boxGeometry args={[0.235, 0.022, 0.024]} />
+          <meshStandardMaterial color="#59351C" roughness={0.75} />
+        </mesh>
+
+        {/* Brick chimney */}
+        <mesh position={[0.065, 0.21, -0.04]} castShadow>
+          <boxGeometry args={[0.036, 0.072, 0.036]} />
+          <meshStandardMaterial color="#8F4028" roughness={0.82} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/**
+ * Detailed fortified citadel with courtyard, keep tower, spire, and fluttering pennant.
+ */
+function CityPiece3D({ ownerColor }: { ownerColor: string }) {
+  const springRef = usePlacementSpring(0.32, 0.45);
+  const flagRef = useRef<THREE.Mesh>(null);
+  const roofColor = useMemo(() => shadeHexColor(ownerColor, 0.65), [ownerColor]);
+
+  useFrame(({ clock }) => {
+    if (!flagRef.current) return;
+    flagRef.current.rotation.y = Math.sin(clock.getElapsedTime() * 5.0) * 0.22;
+  });
+
+  return (
+    <group position={[0, 0.088, 0]}>
+      <group ref={springRef}>
+        {/* Octagonal stone courtyard plinth */}
+        <mesh position={[0, 0.013, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.2, 0.218, 0.026, 8]} />
+          <meshStandardMaterial color="#6B6258" roughness={0.78} />
+        </mesh>
+
+        {/* Great Hall lower wing */}
+        <mesh position={[0.055, 0.088, 0.01]} castShadow receiveShadow>
+          <boxGeometry args={[0.175, 0.125, 0.165]} />
+          <meshStandardMaterial
+            color={ownerColor}
+            roughness={0.38}
+            metalness={0.09}
+          />
+        </mesh>
+        <mesh
+          position={[0.055, 0.176, 0.052]}
+          rotation={[0.62, 0, 0]}
+          castShadow
+        >
+          <boxGeometry args={[0.2, 0.022, 0.125]} />
+          <meshStandardMaterial color={roofColor} roughness={0.48} />
+        </mesh>
+        <mesh
+          position={[0.055, 0.176, -0.032]}
+          rotation={[-0.62, 0, 0]}
+          castShadow
+        >
+          <boxGeometry args={[0.2, 0.022, 0.125]} />
+          <meshStandardMaterial color={roofColor} roughness={0.48} />
+        </mesh>
+        {/* Glowing Hall windows */}
+        <mesh position={[0.09, 0.092, 0.095]}>
+          <boxGeometry args={[0.035, 0.044, 0.01]} />
+          <meshStandardMaterial
+            color="#FCD34D"
+            emissive="#F59E0B"
+            emissiveIntensity={0.5}
+          />
+        </mesh>
+        <mesh position={[0.028, 0.092, 0.095]}>
+          <boxGeometry args={[0.035, 0.044, 0.01]} />
+          <meshStandardMaterial
+            color="#FCD34D"
+            emissive="#F59E0B"
+            emissiveIntensity={0.5}
+          />
+        </mesh>
+
+        {/* Fortified Keep Watchtower */}
+        <mesh position={[-0.072, 0.152, -0.008]} castShadow receiveShadow>
+          <boxGeometry args={[0.128, 0.255, 0.135]} />
+          <meshStandardMaterial
+            color={ownerColor}
+            roughness={0.36}
+            metalness={0.1}
+          />
+        </mesh>
+        {/* Stone battlement parapet */}
+        <mesh position={[-0.072, 0.285, -0.008]} castShadow>
+          <boxGeometry args={[0.146, 0.028, 0.152]} />
+          <meshStandardMaterial color="#B5A996" roughness={0.72} />
+        </mesh>
+        {/* Steep conical turret spire */}
+        <mesh position={[-0.072, 0.355, -0.008]} castShadow>
+          <coneGeometry args={[0.088, 0.125, 6]} />
+          <meshStandardMaterial color={roofColor} roughness={0.44} />
+        </mesh>
+        {/* Watchtower glowing lancet window */}
+        <mesh position={[-0.072, 0.195, 0.062]}>
+          <boxGeometry args={[0.032, 0.052, 0.01]} />
+          <meshStandardMaterial
+            color="#FDE68A"
+            emissive="#F59E0B"
+            emissiveIntensity={0.55}
+          />
+        </mesh>
+        {/* Flagpole & fluttering pennant */}
+        <mesh position={[-0.072, 0.445, -0.008]}>
+          <cylinderGeometry args={[0.006, 0.007, 0.085, 6]} />
+          <meshStandardMaterial color="#E0AC48" roughness={0.35} metalness={0.5} />
+        </mesh>
+        <mesh ref={flagRef} position={[-0.035, 0.468, -0.008]}>
+          <boxGeometry args={[0.07, 0.03, 0.006]} />
+          <meshStandardMaterial color={ownerColor} roughness={0.4} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 function VertexPiece({
   vertex,
   hexSize,
   ownerColor,
   isValidBuild,
   interactionMode,
-  settlementGeometry,
-  cityGeometry,
+  settlementGhostGeometry,
   onVertexClick,
 }: {
   vertex: VertexNode;
@@ -857,8 +1404,7 @@ function VertexPiece({
   ownerColor: string | null;
   isValidBuild: boolean;
   interactionMode: Board3DSceneProps["interactionMode"];
-  settlementGeometry: THREE.ExtrudeGeometry;
-  cityGeometry: THREE.ExtrudeGeometry;
+  settlementGhostGeometry: THREE.ExtrudeGeometry;
   onVertexClick: (vertexId: string) => void;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -867,35 +1413,11 @@ function VertexPiece({
   return (
     <group position={[wx, 0, wz]}>
       {vertex.building?.type === "settlement" && ownerColor && (
-        <group position={[0, 0.088, 0]}>
-          <mesh position={[0, 0.01, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.145, 0.155, 0.022, 16]} />
-            <meshStandardMaterial color="#24160D" roughness={0.65} />
-          </mesh>
-          <mesh geometry={settlementGeometry} position={[0, 0.015, 0]} castShadow receiveShadow>
-            <meshStandardMaterial
-              color={ownerColor}
-              roughness={0.36}
-              metalness={0.08}
-            />
-          </mesh>
-        </group>
+        <SettlementPiece3D ownerColor={ownerColor} />
       )}
 
       {vertex.building?.type === "city" && ownerColor && (
-        <group position={[0, 0.088, 0]}>
-          <mesh position={[0, 0.012, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.195, 0.21, 0.026, 16]} />
-            <meshStandardMaterial color="#24160D" roughness={0.65} />
-          </mesh>
-          <mesh geometry={cityGeometry} position={[0, 0.018, 0]} castShadow receiveShadow>
-            <meshStandardMaterial
-              color={ownerColor}
-              roughness={0.34}
-              metalness={0.1}
-            />
-          </mesh>
-        </group>
+        <CityPiece3D ownerColor={ownerColor} />
       )}
 
       {isValidBuild && (
@@ -906,7 +1428,7 @@ function VertexPiece({
           />
           {!vertex.building && (
             <mesh
-              geometry={settlementGeometry}
+              geometry={settlementGhostGeometry}
               position={[0, hovered ? 0.14 : 0.105, 0]}
               scale={hovered ? 0.96 : 0.82}
             >
@@ -944,6 +1466,53 @@ function VertexPiece({
   );
 }
 
+function BuiltRoadSegment({
+  length,
+  ownerColor,
+}: {
+  length: number;
+  ownerColor: string;
+}) {
+  const springRef = usePlacementSpring(0.2, 0.36);
+  const rimColor = useMemo(() => shadeHexColor(ownerColor, 0.72), [ownerColor]);
+
+  return (
+    <group ref={springRef}>
+      {/* Cobbled dark stone base */}
+      <mesh position={[0, -0.025, 0]} receiveShadow>
+        <boxGeometry args={[length * 0.7, 0.032, 0.175]} />
+        <meshStandardMaterial color="#5E554B" roughness={0.82} />
+      </mesh>
+      {/* Main road carriageway */}
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[length * 0.66, 0.086, 0.132]} />
+        <meshStandardMaterial
+          color={ownerColor}
+          roughness={0.38}
+          metalness={0.08}
+        />
+      </mesh>
+      {/* Raised crown strip & milestone curbstones */}
+      <mesh position={[0, 0.044, 0]} castShadow>
+        <boxGeometry args={[length * 0.6, 0.016, 0.082]} />
+        <meshStandardMaterial color={rimColor} roughness={0.45} />
+      </mesh>
+      {[-0.24, 0.24].map((rx, idx) => (
+        <React.Fragment key={idx}>
+          <mesh position={[length * rx, 0.022, 0.072]} castShadow>
+            <boxGeometry args={[0.045, 0.058, 0.026]} />
+            <meshStandardMaterial color="#EAE0CA" roughness={0.72} />
+          </mesh>
+          <mesh position={[length * rx, 0.022, -0.072]} castShadow>
+            <boxGeometry args={[0.045, 0.058, 0.026]} />
+            <meshStandardMaterial color="#EAE0CA" roughness={0.72} />
+          </mesh>
+        </React.Fragment>
+      ))}
+    </group>
+  );
+}
+
 function EdgeRoad({
   edge,
   vertices,
@@ -975,20 +1544,7 @@ function EdgeRoad({
   return (
     <group position={[tr.x, 0.125, tr.z]} rotation={[0, tr.rotationY, 0]}>
       {ownerColor && (
-        <group>
-          <mesh position={[0, -0.025, 0]} receiveShadow>
-            <boxGeometry args={[tr.length * 0.68, 0.03, 0.165]} />
-            <meshStandardMaterial color="#24160D" roughness={0.7} />
-          </mesh>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[tr.length * 0.65, 0.088, 0.132]} />
-            <meshStandardMaterial
-              color={ownerColor}
-              roughness={0.38}
-              metalness={0.07}
-            />
-          </mesh>
-        </group>
+        <BuiltRoadSegment length={tr.length} ownerColor={ownerColor} />
       )}
 
       {!ownerColor && isValid && (
@@ -1034,14 +1590,70 @@ function EdgeRoad({
   );
 }
 
+/**
+ * Miniature harbor sailboat gently bobbing on the coastal water beside each port.
+ */
+function SailboatProp({
+  dockX,
+  dockZ,
+  phase,
+}: {
+  dockX: number;
+  dockZ: number;
+  phase: number;
+}) {
+  const boatRef = useRef<THREE.Group>(null);
+  const radial = Math.hypot(dockX, dockZ) || 1;
+  const boatX = dockX + (dockX / radial) * 0.32;
+  const boatZ = dockZ + (dockZ / radial) * 0.32;
+  const yaw = Math.atan2(-dockZ, dockX) + Math.PI / 2;
+
+  useFrame(({ clock }) => {
+    if (!boatRef.current) return;
+    const t = clock.getElapsedTime();
+    boatRef.current.position.y = -0.025 + Math.sin(t * 2.1 + phase) * 0.012;
+    boatRef.current.rotation.z = Math.sin(t * 1.7 + phase) * 0.07;
+  });
+
+  return (
+    <group
+      ref={boatRef}
+      position={[boatX, -0.025, boatZ]}
+      rotation={[0, yaw, 0]}
+    >
+      {/* Timber hull */}
+      <mesh castShadow>
+        <boxGeometry args={[0.14, 0.042, 0.07]} />
+        <meshStandardMaterial color="#6D3F1E" roughness={0.78} />
+      </mesh>
+      <mesh position={[0.085, 0.008, 0]} rotation={[0, Math.PI / 4, 0]}>
+        <boxGeometry args={[0.05, 0.036, 0.05]} />
+        <meshStandardMaterial color="#593216" roughness={0.78} />
+      </mesh>
+      {/* Mast */}
+      <mesh position={[0.01, 0.115, 0]}>
+        <cylinderGeometry args={[0.007, 0.009, 0.21, 6]} />
+        <meshStandardMaterial color="#4A2B13" roughness={0.82} />
+      </mesh>
+      {/* Warm cream canvas sail */}
+      <mesh position={[0.015, 0.135, 0]} rotation={[0, 0, -0.15]}>
+        <coneGeometry args={[0.068, 0.15, 3]} />
+        <meshStandardMaterial color="#FFF6E2" roughness={0.62} />
+      </mesh>
+    </group>
+  );
+}
+
 function PortMarker({
   port,
   vertices,
   hexSize,
+  index,
 }: {
   port: PortNode;
   vertices: Record<string, VertexNode>;
   hexSize: number;
+  index: number;
 }) {
   const tr = useMemo(
     () => computePort3DTransform(port, vertices, hexSize),
@@ -1057,17 +1669,28 @@ function PortMarker({
   return (
     <group>
       {tr.piers.map((pier, idx) => (
-        <mesh
-          key={idx}
-          position={[pier.x, 0.01, pier.z]}
-          rotation={[0, pier.rotationY, 0]}
-          castShadow
-          receiveShadow
-        >
-          <boxGeometry args={[pier.length * 0.9, 0.04, 0.085]} />
-          <meshStandardMaterial color="#8A5A32" roughness={0.75} />
-        </mesh>
+        <group key={idx}>
+          <mesh
+            position={[pier.x, 0.01, pier.z]}
+            rotation={[0, pier.rotationY, 0]}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[pier.length * 0.9, 0.036, 0.09]} />
+            <meshStandardMaterial color="#8A5A32" roughness={0.75} />
+          </mesh>
+          {/* Wooden mooring piling at pier midpoint */}
+          <mesh position={[pier.x, 0.018, pier.z]} castShadow>
+            <cylinderGeometry args={[0.022, 0.026, 0.095, 6]} />
+            <meshStandardMaterial color="#4E2F18" roughness={0.85} />
+          </mesh>
+        </group>
       ))}
+      <SailboatProp
+        dockX={tr.dockX}
+        dockZ={tr.dockZ}
+        phase={index * 1.3}
+      />
       <Billboard position={[tr.dockX, 0.26, tr.dockZ]}>
         <mesh raycast={noopRaycast}>
           <circleGeometry args={[0.27, 32]} />
@@ -1094,8 +1717,10 @@ function KatanSceneContent({
   const seaRadius = state.mode === "quick" ? 3.7 : 5.45;
   const hexSize = state.board.hexSize;
 
-  const settlementGeometry = useMemo(() => createSettlementGeometry(), []);
-  const cityGeometry = useMemo(() => createCityGeometry(), []);
+  const settlementGhostGeometry = useMemo(
+    () => createSettlementGhostGeometry(),
+    []
+  );
   const robberGeometry = useMemo(() => createRobberGeometry(), []);
   const octagonFrameGeometry = useMemo(
     () => createOctagonFrameGeometry(seaRadius + 0.03, seaRadius + 0.42, 0.075),
@@ -1107,11 +1732,10 @@ function KatanSceneContent({
 
   useEffect(() => {
     return () => {
-      settlementGeometry.dispose();
-      cityGeometry.dispose();
+      settlementGhostGeometry.dispose();
       robberGeometry.dispose();
     };
-  }, [settlementGeometry, cityGeometry, robberGeometry]);
+  }, [settlementGhostGeometry, robberGeometry]);
 
   useEffect(() => {
     return () => {
@@ -1136,17 +1760,19 @@ function KatanSceneContent({
     ? state.lastDice[0] + state.lastDice[1]
     : null;
 
+  const robberHex = state.board.hexes[state.board.robberHexId];
+
   return (
     <>
       {/* Warmly lit dining table atmosphere without black corners */}
       <color attach="background" args={["#321E12"]} />
       <fog attach="fog" args={["#26160D", 28, 52]} />
 
-      <hemisphereLight args={["#FFF3E0", "#5C3A21", 1.12]} />
+      <hemisphereLight args={["#FFF5E4", "#5C3A21", 1.16]} />
       <directionalLight
         position={[-4.5, 9.2, 5.0]}
-        intensity={2.1}
-        color="#FFF5E1"
+        intensity={2.15}
+        color="#FFF6E5"
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -1158,7 +1784,8 @@ function KatanSceneContent({
         shadow-camera-bottom={-9}
         shadow-bias={-0.0004}
       />
-      <directionalLight position={[6, 4.5, -4]} intensity={0.55} color="#CBE5F5" />
+      <directionalLight position={[6, 4.5, -4]} intensity={0.62} color="#CBE5F5" />
+      <pointLight position={[0, 4.5, 3.2]} intensity={0.4} color="#FFE4B5" />
 
       {/* Full-viewport walnut plank dining table */}
       <mesh position={[0, -0.35, 0]} receiveShadow>
@@ -1182,17 +1809,10 @@ function KatanSceneContent({
         <meshStandardMaterial color="#27160C" roughness={0.62} />
       </mesh>
 
-      {/* Coastal turquoise ocean (only surface at y = -0.040) */}
-      <mesh
-        position={[0, -0.065, 0]}
-        rotation={[0, Math.PI / 8, 0]}
-        receiveShadow
-      >
-        <cylinderGeometry args={[seaRadius + 0.05, seaRadius + 0.07, 0.05, 8]} />
-        <meshStandardMaterial map={waterTex} roughness={0.38} metalness={0.06} />
-      </mesh>
+      {/* Seamlessly animated coastal turquoise ocean (only surface at y = -0.040) */}
+      <AnimatedOceanMesh seaRadius={seaRadius} waterTex={waterTex} />
 
-      {/* Hollow raised dark-mahogany octagonal outer bezel (outside water) */}
+      {/* Hollow raised dark-mahogany octagonal outer bezel (strictly outside water) */}
       <mesh
         geometry={octagonFrameGeometry}
         position={[0, -0.09, 0]}
@@ -1226,15 +1846,21 @@ function KatanSceneContent({
             key={hex.id}
             hex={hex}
             hexSize={hexSize}
-            hasRobber={hasRobber}
             isRobberTarget={interactionMode === "robber" && !hasRobber}
             isHotDice={activeDiceSum !== null && hex.numberToken === activeDiceSum}
             harvestBadges={harvestByHex[hex.id] ?? []}
-            robberGeometry={robberGeometry}
             onHexClick={onHexClick}
           />
         );
       })}
+
+      {/* Smooth parabolic hopping robber */}
+      <AnimatedRobber3D
+        hex={robberHex}
+        hexSize={hexSize}
+        robberGeometry={robberGeometry}
+        isSelectingTarget={interactionMode === "robber"}
+      />
 
       {Object.values(state.board.edges).map((edge) => (
         <EdgeRoad
@@ -1263,22 +1889,22 @@ function KatanSceneContent({
             validVertexSet.has(vertex.id)
           }
           interactionMode={interactionMode}
-          settlementGeometry={settlementGeometry}
-          cityGeometry={cityGeometry}
+          settlementGhostGeometry={settlementGhostGeometry}
           onVertexClick={onVertexClick}
         />
       ))}
 
-      {state.board.ports.map((port) => (
+      {state.board.ports.map((port, idx) => (
         <PortMarker
           key={port.id}
           port={port}
           vertices={state.board.vertices}
           hexSize={hexSize}
+          index={idx}
         />
       ))}
 
-      {/* Persistent resting + 3-phase animated 3D dice */}
+      {/* Persistent resting + smooth spin-free 3D dice */}
       <AnimatedDice3D dice={displayDice} rollSeq={rollSeq} mode={state.mode} />
 
       <CameraController
@@ -1296,7 +1922,7 @@ export function Board3DScene(props: Board3DSceneProps) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 40, near: 0.5, far: 60, position: [0, 5.05, 5.85] }}
+      camera={{ fov: 40, near: 0.5, far: 60, position: [0, 5.15, 5.95] }}
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,

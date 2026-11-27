@@ -147,19 +147,28 @@ describe("board3dGeometry", () => {
     }
   });
 
-  it("models 3-phase pickup -> mid-air shake -> throw-bounce choreography smoothly", () => {
+  it("models smooth spin-free pickup -> float -> cushioned bounce choreography", () => {
     const start = sampleDiceRollPhase(0);
     expect(start.liftHeight).toBeCloseTo(0, 5);
     expect(start.blendToTarget).toBeCloseTo(0, 5);
+    expect(start.faceBlend).toBeCloseTo(0, 5);
+    expect(start.tiltWave).toBeCloseTo(0, 5);
+    expect(start.spinRemain).toBe(0);
     expect(start.isShaking).toBe(false);
 
     const shake = sampleDiceRollPhase(0.38);
     expect(shake.liftHeight).toBeGreaterThan(1.7);
     expect(shake.isShaking).toBe(true);
+    expect(shake.spinRemain).toBe(0);
+    expect(shake.faceBlend).toBeGreaterThan(0.2);
+    expect(shake.faceBlend).toBeLessThan(0.95);
+    expect(shake.tiltWave).toBeGreaterThan(0.7);
 
     const end = sampleDiceRollPhase(1);
     expect(end.liftHeight).toBeCloseTo(0, 5);
     expect(end.blendToTarget).toBeCloseTo(1, 5);
+    expect(end.faceBlend).toBeCloseTo(1, 5);
+    expect(end.tiltWave).toBeCloseTo(0, 5);
     expect(end.spinRemain).toBeCloseTo(0, 5);
     expect(end.isShaking).toBe(false);
   });

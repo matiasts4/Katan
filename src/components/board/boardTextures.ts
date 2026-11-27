@@ -225,10 +225,16 @@ export function getNumberTokenTexture(num: number): THREE.CanvasTexture | null {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = isHot ? "rgba(182,42,40,0.48)" : "rgba(116,84,48,0.36)";
+  ctx.strokeStyle = isHot ? "rgba(182,42,40,0.52)" : "rgba(116,84,48,0.4)";
   ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = isHot ? "rgba(218,162,72,0.48)" : "rgba(185,146,82,0.42)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(128, 128, 102, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.fillStyle = isHot ? "#C42525" : "#24160E";
@@ -287,7 +293,7 @@ const DIE_PIP_COORDS: Record<DieFaceValue, Array<[number, number]>> = {
 };
 
 /**
- * Generates crisp wooden die face CanvasTextures with recessed classic pip layouts.
+ * Generates artisan wooden die face CanvasTextures with carved inner bevels and concave pips.
  */
 export function getDieFaceTexture(
   face: DieFaceValue,
@@ -304,31 +310,65 @@ export function getDieFaceTexture(
 
   const grad = ctx.createRadialGradient(110, 96, 20, 128, 128, 180);
   if (variant === "ivory") {
-    grad.addColorStop(0, "#FFFDF7");
-    grad.addColorStop(0.72, "#F5E7C8");
-    grad.addColorStop(1, "#DEC28F");
+    grad.addColorStop(0, "#FFFDF8");
+    grad.addColorStop(0.7, "#F5E7C8");
+    grad.addColorStop(1, "#D8BA84");
   } else {
-    grad.addColorStop(0, "#FFE5A3");
-    grad.addColorStop(0.72, "#E4A435");
-    grad.addColorStop(1, "#BA7516");
+    grad.addColorStop(0, "#FFE8AF");
+    grad.addColorStop(0.7, "#E3A336");
+    grad.addColorStop(1, "#B36F13");
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = variant === "ivory" ? "#B89763" : "#8A5410";
+  // Subtle vertical artisan woodgrain lines
+  const grainRand = seededRand(variant === "ivory" ? 701 : 709);
+  for (let i = 0; i < 26; i++) {
+    const x = grainRand() * 256;
+    ctx.strokeStyle =
+      variant === "ivory" ? "rgba(155,120,74,0.065)" : "rgba(110,62,10,0.085)";
+    ctx.lineWidth = 1 + grainRand() * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + 4, 85, x - 4, 170, x, 256);
+    ctx.stroke();
+  }
+
+  // Outer carved bevel & rounded artisan frame
+  ctx.strokeStyle = variant === "ivory" ? "#AE8A54" : "#7B4A0D";
   ctx.lineWidth = 14;
   ctx.strokeRect(7, 7, 242, 242);
 
+  ctx.strokeStyle = "rgba(255,255,255,0.42)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(18, 18, 220, 220, 22);
+  ctx.stroke();
+
+  ctx.strokeStyle =
+    variant === "ivory" ? "rgba(130,96,52,0.34)" : "rgba(92,48,6,0.36)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(21, 21, 214, 214, 20);
+  ctx.stroke();
+
   const spread = 56;
-  const pipRadius = face === 1 ? 26 : 19;
-  const pipColor = face === 1 ? "#C42525" : "#21130B";
+  const pipRadius = face === 1 ? 26 : 18.5;
+  const pipColor = face === 1 ? "#BA2222" : "#21130B";
 
   for (const [gx, gy] of DIE_PIP_COORDS[face]) {
     const px = 128 + gx * spread;
     const py = 128 + gy * spread;
-    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    // Lower rim highlight for concave carved impression
+    ctx.fillStyle = "rgba(255,250,235,0.36)";
     ctx.beginPath();
-    ctx.arc(px, py + 2, pipRadius + 2, 0, Math.PI * 2);
+    ctx.arc(px, py + 2.5, pipRadius + 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Recessed rim + main pip dot
+    ctx.fillStyle = "rgba(12,6,2,0.38)";
+    ctx.beginPath();
+    ctx.arc(px, py - 1, pipRadius + 1, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = pipColor;
@@ -343,7 +383,7 @@ export function getDieFaceTexture(
 }
 
 /**
- * Generates vibrant coastal turquoise-to-teal water texture with soft wave ripples.
+ * Generates seamlessly tileable coastal turquoise water texture with periodic wave caustics.
  */
 export function getWaterTexture(): THREE.CanvasTexture | null {
   if (cachedWaterTexture) return cachedWaterTexture;
@@ -352,25 +392,44 @@ export function getWaterTexture(): THREE.CanvasTexture | null {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 360);
-  grad.addColorStop(0, "#46B7D4");
-  grad.addColorStop(0.55, "#288FB3");
-  grad.addColorStop(1, "#166180");
-  ctx.fillStyle = grad;
+  ctx.fillStyle = "#2695BA";
   ctx.fillRect(0, 0, 512, 512);
 
-  const rand = seededRand(90210);
-  for (let i = 0; i < 64; i++) {
-    const x = rand() * 470;
-    const y = rand() * 512;
-    const w = 28 + rand() * 56;
+  // Subtle tile-periodic caustic bands so UV offset scrolling is 100% seamless
+  for (let row = 0; row < 16; row++) {
+    const baseY = row * 32 + 16;
     ctx.strokeStyle =
-      rand() > 0.4 ? "rgba(218,247,255,0.28)" : "rgba(12,68,94,0.22)";
-    ctx.lineWidth = 3;
+      row % 2 === 0 ? "rgba(215,248,255,0.22)" : "rgba(14,82,112,0.22)";
+    ctx.lineWidth = row % 2 === 0 ? 2.8 : 3.4;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + w / 2, y - 7, x + w, y);
+    for (let x = 0; x <= 512; x += 16) {
+      const y =
+        baseY +
+        Math.sin((x / 512) * Math.PI * 4 + row * 1.1) * 5.5 +
+        Math.cos((x / 512) * Math.PI * 8 - row * 0.7) * 2.2;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
     ctx.stroke();
+  }
+
+  // Wrap-around sunlit water flecks
+  const rand = seededRand(90210);
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const r = 2 + rand() * 3.5;
+    ctx.fillStyle = "rgba(226,251,255,0.26)";
+    for (const dx of [-512, 0, 512]) {
+      for (const dy of [-512, 0, 512]) {
+        const px = x + dx;
+        const py = y + dy;
+        if (px < -10 || px > 522 || py < -10 || py > 522) continue;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   cachedWaterTexture = finalizeTexture(canvas, 3);

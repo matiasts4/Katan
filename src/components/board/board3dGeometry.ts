@@ -47,6 +47,13 @@ export interface DiceRollPhaseSample {
   shakeZ: number;
   spinRemain: number;
   impactPulse: number;
+  faceBlend: number;
+  tiltWave: number;
+}
+
+function smootherstep(x: number): number {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
 /**
@@ -120,19 +127,34 @@ export function getDiceLandingSpots(
   return {
     die1: [cx - tx * halfSep + nx * radialShift, cz - tz * halfSep + nz * radialShift],
     die2: [cx + tx * halfSep - nx * radialShift, cz + tz * halfSep - nz * radialShift],
-    yaw1: (rand() - 0.5) * 1.4,
-    yaw2: (rand() - 0.5) * 1.4,
+    yaw1: (rand() - 0.5) * 0.65,
+    yaw2: (rand() - 0.5) * 0.65,
   };
 }
 
 /**
- * Evaluates normalized roll animation `progress` in `[0, 1]` across 3 distinct phases:
- * 1) `0.00..0.28`: Pickup off previous board spots toward mid-air
- * 2) `0.28..0.50`: Mid-air gather & rattle shake
- * 3) `0.50..1.00`: Throw down onto board with damped 3-bounce gravity & spin settle
+ * Evaluates normalized roll animation `progress` in `[0, 1]` across 3 smooth spin-free phases:
+ * 1) `0.00..0.30`: Gentle levitation off board toward center hover
+ * 2) `0.30..0.52`: Soft mid-air float & gentle sway (zero wild rotation)
+ * 3) `0.52..1.00`: Cushioned descent & single soft bounce settle with shortest-arc face blend
  */
 export function sampleDiceRollPhase(progress: number): DiceRollPhaseSample {
   const t = Math.max(0, Math.min(1, progress));
+
+  if (t <= 0) {
+    return {
+      liftHeight: 0,
+      blendToTarget: 0,
+      gatherFactor: 0,
+      isShaking: false,
+      shakeX: 0,
+      shakeZ: 0,
+      spinRemain: 0,
+      impactPulse: 0,
+      faceBlend: 0,
+      tiltWave: 0,
+    };
+  }
 
   if (t >= 1) {
     return {
@@ -144,67 +166,75 @@ export function sampleDiceRollPhase(progress: number): DiceRollPhaseSample {
       shakeZ: 0,
       spinRemain: 0,
       impactPulse: 0,
+      faceBlend: 1,
+      tiltWave: 0,
     };
   }
 
-  if (t < 0.28) {
-    const k = t / 0.28;
-    const easeOut = 1 - Math.pow(1 - k, 2);
+  const faceBlend = smootherstep(Math.min(1, t / 0.8));
+  const tiltWave = t < 0.76 ? Math.sin((t / 0.76) * Math.PI) : 0;
+
+  if (t < 0.3) {
+    const k = t / 0.3;
+    const ease = smootherstep(k);
     return {
-      liftHeight: easeOut * 2.05,
-      blendToTarget: k * 0.48,
-      gatherFactor: easeOut,
+      liftHeight: ease * 1.85,
+      blendToTarget: ease * 0.25,
+      gatherFactor: ease,
       isShaking: false,
       shakeX: 0,
       shakeZ: 0,
-      spinRemain: 1 - 0.12 * k,
+      spinRemain: 0,
       impactPulse: 0,
+      faceBlend,
+      tiltWave,
     };
   }
 
-  if (t < 0.5) {
-    const k = (t - 0.28) / 0.22;
+  if (t < 0.52) {
+    const k = (t - 0.3) / 0.22;
+    const ease = smootherstep(k);
     return {
-      liftHeight: 2.05 + Math.sin(k * Math.PI) * 0.28,
-      blendToTarget: 0.48 + k * 0.17,
+      liftHeight: 1.85 + Math.sin(k * Math.PI) * 0.16,
+      blendToTarget: 0.25 + ease * 0.25,
       gatherFactor: 1,
       isShaking: true,
-      shakeX: Math.sin(k * Math.PI * 8) * 0.14,
-      shakeZ: Math.cos(k * Math.PI * 10) * 0.12,
-      spinRemain: 0.88 - 0.18 * k,
+      shakeX: Math.sin(k * Math.PI * 3) * 0.055,
+      shakeZ: Math.cos(k * Math.PI * 3) * 0.045,
+      spinRemain: 0,
       impactPulse: 0,
+      faceBlend,
+      tiltWave,
     };
   }
 
-  const k = (t - 0.5) / 0.5;
+  const k = (t - 0.52) / 0.48;
   let liftHeight = 0;
-  if (k < 0.44) {
-    const u = k / 0.44;
-    liftHeight = 2.05 * (1 - u * u);
-  } else if (k < 0.72) {
-    const u = (k - 0.44) / 0.28;
-    liftHeight = Math.sin(u * Math.PI) * 0.46;
-  } else if (k < 0.9) {
-    const u = (k - 0.72) / 0.18;
-    liftHeight = Math.sin(u * Math.PI) * 0.16;
+  if (k < 0.46) {
+    const u = k / 0.46;
+    liftHeight = 1.85 * (1 - u * u);
+  } else if (k < 0.78) {
+    const u = (k - 0.46) / 0.32;
+    liftHeight = Math.sin(u * Math.PI) * 0.22;
   } else {
-    const u = (k - 0.9) / 0.1;
-    liftHeight = Math.sin(u * Math.PI) * 0.04;
+    const u = (k - 0.78) / 0.22;
+    liftHeight = Math.sin(u * Math.PI) * 0.045;
   }
 
-  const spreadK = Math.min(1, k / 0.56);
-  const impactPulse =
-    k >= 0.42 && k <= 0.92 ? (k - 0.42) / 0.5 : 0;
+  const spreadK = smootherstep(Math.min(1, k / 0.52));
+  const impactPulse = k >= 0.44 && k <= 0.94 ? (k - 0.44) / 0.5 : 0;
 
   return {
     liftHeight,
-    blendToTarget: 0.65 + 0.35 * Math.min(1, k / 0.65),
+    blendToTarget: 0.5 + 0.5 * smootherstep(Math.min(1, k / 0.62)),
     gatherFactor: 1 - spreadK,
     isShaking: false,
     shakeX: 0,
     shakeZ: 0,
-    spinRemain: 0.7 * Math.pow(1 - k, 2.2),
+    spinRemain: 0,
     impactPulse,
+    faceBlend,
+    tiltWave,
   };
 }
 
