@@ -15,3 +15,5 @@ out/
 dist/
 target/
 .vercel/
+next-env.d.ts
+*.tsbuildinfo
