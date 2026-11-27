@@ -1,0 +1,132 @@
+{
+  "version": "0.1.0",
+  "name": "katan",
+  "instructions": [
+    {
+      "name": "createMatch",
+      "accounts": [
+        { "name": "host", "isMut": true, "isSigner": true },
+        { "name": "matchAccount", "isMut": true, "isSigner": false },
+        { "name": "systemProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "matchId", "type": "u64" },
+        { "name": "mode", "type": "u8" },
+        { "name": "maxPlayers", "type": "u8" },
+        { "name": "stakeLamports", "type": "u64" }
+      ]
+    },
+    {
+      "name": "joinMatch",
+      "accounts": [
+        { "name": "player", "isMut": true, "isSigner": true },
+        { "name": "matchAccount", "isMut": true, "isSigner": false },
+        { "name": "systemProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": []
+    },
+    {
+      "name": "createTrade",
+      "accounts": [
+        { "name": "proposer", "isMut": true, "isSigner": true },
+        { "name": "matchAccount", "isMut": true, "isSigner": false },
+        { "name": "tradeOffer", "isMut": true, "isSigner": false },
+        { "name": "systemProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "giveResource", "type": "u8" },
+        { "name": "giveAmount", "type": "u8" },
+        { "name": "wantResource", "type": "u8" },
+        { "name": "wantAmount", "type": "u8" }
+      ]
+    },
+    {
+      "name": "acceptTrade",
+      "accounts": [
+        { "name": "counterparty", "isMut": false, "isSigner": true },
+        { "name": "matchAccount", "isMut": false, "isSigner": false },
+        { "name": "tradeOffer", "isMut": true, "isSigner": false }
+      ],
+      "args": []
+    },
+    {
+      "name": "finishMatch",
+      "accounts": [
+        { "name": "host", "isMut": false, "isSigner": true },
+        { "name": "matchAccount", "isMut": true, "isSigner": false },
+        { "name": "winnerAccount", "isMut": true, "isSigner": false }
+      ],
+      "args": [
+        { "name": "winner", "type": "publicKey" },
+        { "name": "finalBoardHash", "type": { "array": ["u8", 32] } }
+      ]
+    },
+    {
+      "name": "cancelMatch",
+      "accounts": [
+        { "name": "host", "isMut": true, "isSigner": true },
+        { "name": "matchAccount", "isMut": true, "isSigner": false }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "MatchEscrow",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "host", "type": "publicKey" },
+          { "name": "matchId", "type": "u64" },
+          { "name": "mode", "type": "u8" },
+          { "name": "maxPlayers", "type": "u8" },
+          { "name": "playerCount", "type": "u8" },
+          { "name": "players", "type": { "array": ["publicKey", 4] } },
+          { "name": "stakeLamports", "type": "u64" },
+          { "name": "potLamports", "type": "u64" },
+          { "name": "status", "type": "u8" },
+          { "name": "winner", "type": "publicKey" },
+          { "name": "finalBoardHash", "type": { "array": ["u8", 32] } },
+          { "name": "tradeCount", "type": "u64" },
+          { "name": "createdAt", "type": "i64" },
+          { "name": "finishedAt", "type": "i64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "TradeOffer",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "matchAccount", "type": "publicKey" },
+          { "name": "proposer", "type": "publicKey" },
+          { "name": "counterparty", "type": "publicKey" },
+          { "name": "tradeId", "type": "u64" },
+          { "name": "giveResource", "type": "u8" },
+          { "name": "giveAmount", "type": "u8" },
+          { "name": "wantResource", "type": "u8" },
+          { "name": "wantAmount", "type": "u8" },
+          { "name": "status", "type": "u8" },
+          { "name": "createdAt", "type": "i64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    { "code": 6000, "name": "Unauthorized", "msg": "Only authorized match participants may perform this action." },
+    { "code": 6001, "name": "InvalidMode", "msg": "Game mode must be 0 (Quick 7-Hex) or 1 (Classic 19-Hex)." },
+    { "code": 6002, "name": "InvalidMaxPlayers", "msg": "Max players must be between 1 and 4." },
+    { "code": 6003, "name": "InvalidStake", "msg": "Match stake must be greater than zero lamports." },
+    { "code": 6004, "name": "MatchNotOpen", "msg": "Match is not open for joining or cancellation." },
+    { "code": 6005, "name": "MatchNotActive", "msg": "Match is not currently active." },
+    { "code": 6006, "name": "MatchFull", "msg": "Match has already reached max players." },
+    { "code": 6007, "name": "AlreadyJoined", "msg": "Player has already joined this match." },
+    { "code": 6008, "name": "InvalidWinner", "msg": "Winner must match an active participant in this match." },
+    { "code": 6009, "name": "InvalidResource", "msg": "Resource identifier must be between 0 and 4." },
+    { "code": 6010, "name": "InvalidAmount", "msg": "Trade resource amounts must be greater than zero." },
+    { "code": 6011, "name": "TradeNotOpen", "msg": "Trade offer is no longer open." },
+    { "code": 6012, "name": "MathOverflow", "msg": "Arithmetic overflow or insufficient rent-exempt lamports." }
+  ]
+}
