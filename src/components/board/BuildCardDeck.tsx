@@ -321,7 +321,7 @@ export function BuildCardDeck({
       className={cn(
         "pointer-events-auto border-2 backdrop-blur-md",
         isDock
-          ? "shrink-0 rounded-2xl border-[#B3863C]/90 bg-[#21130B]/92 px-2.5 pb-2 pt-1.5 shadow-[0_14px_34px_rgba(8,4,1,0.72)]"
+          ? "shrink-0 rounded-2xl border-[#B3863C]/90 bg-[#21130B]/95 px-2.5 pb-2 pt-1.5 shadow-[0_14px_34px_rgba(8,4,1,0.72)]"
           : "absolute bottom-[148px] right-[84px] z-30 max-w-[calc(100vw-100px)] rounded-2xl border-[#DDA842] bg-[#24160D]/95 p-3 shadow-[0_24px_60px_rgba(8,4,1,0.78)]"
       )}
     >
@@ -415,7 +415,7 @@ export function BuildCardDeck({
               className={cn(
                 "animate-build-card-deal group relative shrink-0 select-none rounded-xl border-2 bg-gradient-to-b p-1 text-left transition-all duration-200 ease-out",
                 isDock
-                  ? "h-[126px] w-[86px] sm:h-[136px] sm:w-[94px]"
+                  ? "h-[128px] w-[90px] sm:h-[138px] sm:w-[98px]"
                   : "h-[170px] w-[106px] sm:h-[182px] sm:w-[114px]",
                 theme.surface,
                 lit
@@ -458,7 +458,7 @@ export function BuildCardDeck({
                 {/* Lit vs Dimmed Lock Badge */}
                 <div
                   className={cn(
-                    "inline-flex max-w-[94%] items-center gap-0.5 truncate rounded-full px-1.5 py-0.5 text-[7.5px] font-extrabold uppercase tracking-tight",
+                    "inline-flex max-w-[96%] items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[6.8px] font-extrabold uppercase tracking-tighter",
                     lit
                       ? "border border-[#86EFAC]/80 bg-[#1C5C36] text-[#DCFCE7]"
                       : "border border-[#756254] bg-[#1C140F] text-[#B8A898]"
@@ -472,7 +472,7 @@ export function BuildCardDeck({
                   ) : (
                     <>
                       <Lock className="h-2 w-2 shrink-0" />
-                      <span className="truncate">{status.reasonLabel}</span>
+                      <span className="whitespace-nowrap">{status.reasonLabel}</span>
                     </>
                   )}
                 </div>
