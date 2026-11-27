@@ -119,6 +119,41 @@ function createRobberGeometry(): THREE.LatheGeometry {
   return geom;
 }
 
+function createOctagonFrameGeometry(
+  innerRadius: number,
+  outerRadius: number,
+  height: number
+): THREE.ExtrudeGeometry {
+  const outer = new THREE.Shape();
+  for (let i = 0; i < 8; i++) {
+    const angle = Math.PI / 8 + (i * Math.PI) / 4;
+    const x = Math.cos(angle) * outerRadius;
+    const y = Math.sin(angle) * outerRadius;
+    if (i === 0) outer.moveTo(x, y);
+    else outer.lineTo(x, y);
+  }
+  outer.closePath();
+
+  const hole = new THREE.Path();
+  for (let i = 0; i < 8; i++) {
+    const angle = Math.PI / 8 - (i * Math.PI) / 4;
+    const x = Math.cos(angle) * innerRadius;
+    const y = Math.sin(angle) * innerRadius;
+    if (i === 0) hole.moveTo(x, y);
+    else hole.lineTo(x, y);
+  }
+  hole.closePath();
+  outer.holes.push(hole);
+
+  const geom = new THREE.ExtrudeGeometry(outer, {
+    depth: height,
+    bevelEnabled: false,
+  });
+  geom.rotateX(-Math.PI / 2);
+  geom.computeVertexNormals();
+  return geom;
+}
+
 function setPointerCursor(active: boolean) {
   if (typeof document !== "undefined") {
     document.body.style.cursor = active ? "pointer" : "auto";
@@ -148,11 +183,11 @@ function CameraController({
     let pos: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 10.6, 1.35]
-          : [0, 7.2, 0.95]
+          ? [0, 11.2, 1.35]
+          : [0, 7.8, 0.95]
         : isClassic
-        ? [0, 6.4, 7.35]
-        : [0, 4.45, 5.15];
+        ? [0, 7.1, 8.15]
+        : [0, 5.05, 5.85];
 
     if (isVictory) {
       pos = isClassic ? [0.6, 4.9, 5.6] : [0.4, 3.3, 3.85];
@@ -161,11 +196,11 @@ function CameraController({
     const target: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 0, 0.25]
-          : [0, 0, 0.18]
+          ? [0, 0, 0.18]
+          : [0, 0, 0.12]
         : isClassic
-        ? [0, -0.1, 0.42]
-        : [0, -0.1, 0.34];
+        ? [0, -0.08, 0.22]
+        : [0, -0.08, 0.18];
 
     camera.position.set(pos[0], pos[1], pos[2]);
     if (controlsRef.current) {
@@ -363,7 +398,7 @@ function AnimatedDice3D({
       if (!mesh) return;
       if (phase.impactPulse > 0) {
         mesh.visible = true;
-        mesh.position.set(spot[0], 0.098, spot[1]);
+        mesh.position.set(spot[0], 0.101, spot[1]);
         const s = 0.7 + phase.impactPulse * 1.15;
         mesh.scale.set(s, s, 1);
         const mat = mesh.material as THREE.MeshBasicMaterial;
@@ -390,7 +425,15 @@ function AnimatedDice3D({
         raycast={noopRaycast}
       >
         <ringGeometry args={[dieSize * 0.68, dieSize * 0.94, 24]} />
-        <meshBasicMaterial color="#FBBF24" transparent opacity={0} />
+        <meshBasicMaterial
+          color="#FBBF24"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
+        />
       </mesh>
       <mesh
         ref={ring2Ref}
@@ -399,7 +442,15 @@ function AnimatedDice3D({
         raycast={noopRaycast}
       >
         <ringGeometry args={[dieSize * 0.68, dieSize * 0.94, 24]} />
-        <meshBasicMaterial color="#F59E0B" transparent opacity={0} />
+        <meshBasicMaterial
+          color="#F59E0B"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
+        />
       </mesh>
 
       <group ref={die1YawRef}>
@@ -613,12 +664,20 @@ function HexTileMesh({
     <group position={[wx, 0, wz]}>
       {/* Coastal seafoam ripple & earthy cliff base */}
       <mesh
-        position={[0, -0.036, 0]}
+        position={[0, -0.032, 0]}
         rotation={[-Math.PI / 2, 0, Math.PI / 6]}
         raycast={noopRaycast}
       >
-        <ringGeometry args={[0.98, 1.08, 6]} />
-        <meshBasicMaterial color="#E6F9FF" transparent opacity={0.3} />
+        <ringGeometry args={[0.98, 1.05, 6]} />
+        <meshBasicMaterial
+          color="#E6F9FF"
+          transparent
+          opacity={0.26}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
+        />
       </mesh>
 
       <mesh position={[0, -0.065, 0]} receiveShadow castShadow>
@@ -676,7 +735,15 @@ function HexTileMesh({
           raycast={noopRaycast}
         >
           <ringGeometry args={[0.84, 0.93, 6]} />
-          <meshBasicMaterial color={glowColor} transparent opacity={0.95} />
+          <meshBasicMaterial
+            color={glowColor}
+            transparent
+            opacity={0.95}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-1}
+            polygonOffsetUnits={-1}
+          />
         </mesh>
       )}
 
@@ -690,12 +757,16 @@ function HexTileMesh({
       ))}
 
       {isRobberTarget && (
-        <mesh position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
+        <mesh position={[0, 0.102, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
           <ringGeometry args={[0.76, 0.89, 6]} />
           <meshBasicMaterial
             color={hovered ? "#EF4444" : "#F87171"}
             transparent
             opacity={hovered ? 0.95 : 0.65}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-1}
+            polygonOffsetUnits={-1}
           />
         </mesh>
       )}
@@ -711,9 +782,17 @@ function HexTileMesh({
             <meshStandardMaterial map={numberTex} roughness={0.44} />
           </mesh>
           {isHotDice && (
-            <mesh position={[0, -0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
               <ringGeometry args={[0.32, 0.39, 32]} />
-              <meshBasicMaterial color="#F59E0B" transparent opacity={0.95} />
+              <meshBasicMaterial
+                color="#F59E0B"
+                transparent
+                opacity={0.95}
+                depthWrite={false}
+                polygonOffset
+                polygonOffsetFactor={-1}
+                polygonOffsetUnits={-1}
+              />
             </mesh>
           )}
         </group>
@@ -750,7 +829,15 @@ function PulsingBeacon({
   return (
     <mesh ref={ringRef} position={[0, 0.105, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <ringGeometry args={[radius * 0.62, radius, 24]} />
-      <meshBasicMaterial color={color} transparent opacity={0.92} />
+      <meshBasicMaterial
+        color={color}
+        transparent
+        opacity={0.92}
+        depthWrite={false}
+        polygonOffset
+        polygonOffsetFactor={-2}
+        polygonOffsetUnits={-2}
+      />
     </mesh>
   );
 }
@@ -1004,9 +1091,16 @@ function KatanSceneContent({
   onEdgeClick,
   onHexClick,
 }: Board3DSceneProps) {
+  const seaRadius = state.mode === "quick" ? 3.7 : 5.45;
+  const hexSize = state.board.hexSize;
+
   const settlementGeometry = useMemo(() => createSettlementGeometry(), []);
   const cityGeometry = useMemo(() => createCityGeometry(), []);
   const robberGeometry = useMemo(() => createRobberGeometry(), []);
+  const octagonFrameGeometry = useMemo(
+    () => createOctagonFrameGeometry(seaRadius + 0.03, seaRadius + 0.42, 0.075),
+    [seaRadius]
+  );
 
   const waterTex = useMemo(() => getWaterTexture(), []);
   const woodTex = useMemo(() => getWoodTableTexture(), []);
@@ -1018,6 +1112,12 @@ function KatanSceneContent({
       robberGeometry.dispose();
     };
   }, [settlementGeometry, cityGeometry, robberGeometry]);
+
+  useEffect(() => {
+    return () => {
+      octagonFrameGeometry.dispose();
+    };
+  }, [octagonFrameGeometry]);
 
   const playerColorMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1035,8 +1135,6 @@ function KatanSceneContent({
   const activeDiceSum = state.lastDice
     ? state.lastDice[0] + state.lastDice[1]
     : null;
-  const seaRadius = state.mode === "quick" ? 3.7 : 5.45;
-  const hexSize = state.board.hexSize;
 
   return (
     <>
@@ -1073,35 +1171,52 @@ function KatanSceneContent({
         />
       </mesh>
 
-      {/* Dark walnut octagonal board bezel */}
+      {/* Dark mahogany octagonal base pedestal (top at y = -0.090, safely below water) */}
       <mesh
         position={[0, -0.15, 0]}
         rotation={[0, Math.PI / 8, 0]}
         receiveShadow
         castShadow
       >
-        <cylinderGeometry args={[seaRadius + 0.36, seaRadius + 0.48, 0.22, 8]} />
+        <cylinderGeometry args={[seaRadius + 0.42, seaRadius + 0.5, 0.12, 8]} />
         <meshStandardMaterial color="#27160C" roughness={0.62} />
       </mesh>
 
-      {/* Brushed-gold inner trim line around the octagon */}
+      {/* Coastal turquoise ocean (only surface at y = -0.040) */}
       <mesh
-        position={[0, -0.036, 0]}
-        rotation={[-Math.PI / 2, 0, Math.PI / 8]}
-        raycast={noopRaycast}
-      >
-        <ringGeometry args={[seaRadius + 0.03, seaRadius + 0.11, 8]} />
-        <meshStandardMaterial color="#E0AC48" roughness={0.35} metalness={0.35} />
-      </mesh>
-
-      {/* Coastal turquoise ocean frame */}
-      <mesh
-        position={[0, -0.11, 0]}
+        position={[0, -0.065, 0]}
         rotation={[0, Math.PI / 8, 0]}
         receiveShadow
       >
-        <cylinderGeometry args={[seaRadius + 0.04, seaRadius + 0.08, 0.14, 8]} />
+        <cylinderGeometry args={[seaRadius + 0.05, seaRadius + 0.07, 0.05, 8]} />
         <meshStandardMaterial map={waterTex} roughness={0.38} metalness={0.06} />
+      </mesh>
+
+      {/* Hollow raised dark-mahogany octagonal outer bezel (outside water) */}
+      <mesh
+        geometry={octagonFrameGeometry}
+        position={[0, -0.09, 0]}
+        receiveShadow
+        castShadow
+      >
+        <meshStandardMaterial color="#27160C" roughness={0.62} />
+      </mesh>
+
+      {/* Brushed-gold inlay trim ring sitting strictly on top of the raised wooden rim */}
+      <mesh
+        position={[0, -0.011, 0]}
+        rotation={[-Math.PI / 2, 0, Math.PI / 8]}
+        raycast={noopRaycast}
+      >
+        <ringGeometry args={[seaRadius + 0.09, seaRadius + 0.155, 8]} />
+        <meshStandardMaterial
+          color="#E0AC48"
+          roughness={0.35}
+          metalness={0.35}
+          polygonOffset
+          polygonOffsetFactor={-1}
+          polygonOffsetUnits={-1}
+        />
       </mesh>
 
       {Object.values(state.board.hexes).map((hex) => {
@@ -1181,7 +1296,7 @@ export function Board3DScene(props: Board3DSceneProps) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 40, near: 0.1, far: 75, position: [0, 4.45, 5.15] }}
+      camera={{ fov: 40, near: 0.5, far: 60, position: [0, 5.05, 5.85] }}
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,
