@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SolanaWalletProvider } from "@/components/providers/SolanaWalletProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,7 +16,7 @@ export default function RootLayout({
   return (
     <html lang="es" className="dark">
       <body className="min-h-screen bg-obsidian text-slate-100 antialiased">
-        {children}
+        <SolanaWalletProvider>{children}</SolanaWalletProvider>
       </body>
     </html>
   );

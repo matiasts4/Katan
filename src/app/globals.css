@@ -6,3 +6,16 @@ body {
   background-color: #0a0e17;
   color: #f1f5f9;
 }
+
+.wallet-adapter-button-trigger {
+  background-color: #f59e0b !important;
+  color: #090d16 !important;
+  font-weight: 700 !important;
+  font-size: 0.82rem !important;
+  height: 38px !important;
+  border-radius: 0.65rem !important;
+}
+
+.wallet-adapter-button-trigger:hover {
+  background-color: #fbbf24 !important;
+}
