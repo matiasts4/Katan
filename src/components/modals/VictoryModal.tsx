@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { BarChart3, ExternalLink, Eye, RotateCcw, ShieldCheck, Trophy } from "lucide-react";
+import { AvatarPortrait } from "@/components/avatar/AvatarPortrait";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { boardHashToHex, computeBoardHash } from "@/game/hash";
 import { GameState } from "@/game/types";
+import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
 import { computeDiceHistogram, computePlayerStandings } from "@/lib/matchStats";
 import {
   finishMatchOnChain,
@@ -27,6 +29,7 @@ import {
 
 interface VictoryModalProps {
   state: GameState;
+  playerAvatars?: Record<string, CharacterProfile>;
   matchPda?: string;
   stakeLamports?: number;
   onAdmireIsland?: () => void;
@@ -36,6 +39,7 @@ interface VictoryModalProps {
 
 export function VictoryModal({
   state,
+  playerAvatars,
   matchPda,
   stakeLamports,
   onAdmireIsland,
@@ -138,8 +142,19 @@ export function VictoryModal({
         </div>
 
         <DialogHeader className="items-center text-center">
-          <div className="relative mb-1 flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#DDA842] bg-gradient-to-b from-[#FFF3CA] to-[#F3D17B] text-[#8F4F04] shadow-md">
-            <Trophy className="h-7 w-7" />
+          <div className="relative mb-1">
+            <AvatarPortrait
+              appearance={
+                (playerAvatars?.[winner.id] ?? PRESET_CHARACTERS[0]).appearance
+              }
+              size="lg"
+              ringColor={winner.color}
+              active
+              title={winner.name}
+            />
+            <div className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#FFF8E6] bg-gradient-to-b from-[#FFF3CA] to-[#DFA034] text-[#5B3103] shadow-md">
+              <Trophy className="h-3.5 w-3.5" />
+            </div>
           </div>
           <DialogTitle className="font-display text-2xl font-extrabold text-[#23150D]">
             La isla es tuya · {winner.name}
@@ -160,6 +175,9 @@ export function VictoryModal({
           {/* Standings + Itemized VP Sources */}
           <TabsContent value="standings" className="space-y-2.5">
             {standings.map((row, idx) => {
+              const avatar =
+                playerAvatars?.[row.playerId] ??
+                PRESET_CHARACTERS[idx % PRESET_CHARACTERS.length];
               const pct = Math.min(
                 100,
                 Math.round((row.totalVp / state.victoryTarget) * 100)
@@ -181,9 +199,11 @@ export function VictoryModal({
                   <div className="mb-1.5 flex items-center justify-between text-xs">
                     <span className="flex items-center gap-2 font-bold text-[#23150D]">
                       <span className="text-[#7A5D44]">#{idx + 1}</span>
-                      <span
-                        className="inline-block h-3 w-3 rounded-full border border-black/15"
-                        style={{ backgroundColor: row.color }}
+                      <AvatarPortrait
+                        appearance={avatar.appearance}
+                        size="xs"
+                        ringColor={row.color}
+                        title={row.name}
                       />
                       {row.name}
                     </span>

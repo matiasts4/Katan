@@ -1,16 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
   Coins,
   Cpu,
   Hexagon,
+  Pencil,
   Play,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
+  UserPlus,
   Users,
 } from "lucide-react";
+import { AvatarCreatorModal } from "@/components/avatar/AvatarCreatorModal";
+import { AvatarPortrait } from "@/components/avatar/AvatarPortrait";
 import { KatanMark } from "@/components/brand/KatanLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +29,17 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { GameMode, PlayerConfig } from "@/game/types";
 import {
+  CharacterProfile,
+  PRESET_CHARACTERS,
+  loadCustomCharacters,
+  loadSelectedCharacterId,
+  loadSelectedRivalId,
+  pickDistinctBotCharacter,
+  saveCustomCharacters,
+  saveSelectedCharacterId,
+  saveSelectedRivalId,
+} from "@/lib/avatars";
+import {
   createMatchOnChain,
   getProgramIdString,
   isProgramConfigured,
@@ -36,6 +52,7 @@ interface MatchLobbyProps {
   onStartMatch: (params: {
     mode: GameMode;
     players: PlayerConfig[];
+    avatars?: Record<string, CharacterProfile>;
     matchPda?: string;
     stakeLamports?: number;
     roomCode?: string;
@@ -55,43 +72,135 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [customCharacters, setCustomCharacters] = useState<CharacterProfile[]>([]);
+  const [selectedCharacterId, setSelectedCharacterId] = useState<string>(
+    PRESET_CHARACTERS[0].id
+  );
+  const [selectedRivalId, setSelectedRivalId] = useState<string>("valdes");
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<CharacterProfile | null>(
+    null
+  );
+
+  useEffect(() => {
+    const savedCustom = loadCustomCharacters();
+    setCustomCharacters(savedCustom);
+    const fullRoster = [...PRESET_CHARACTERS, ...savedCustom];
+    const savedId = loadSelectedCharacterId();
+    if (savedId && fullRoster.some((c) => c.id === savedId)) {
+      setSelectedCharacterId(savedId);
+    }
+    const savedRival = loadSelectedRivalId();
+    if (savedRival && fullRoster.some((c) => c.id === savedRival)) {
+      setSelectedRivalId(savedRival);
+    }
+  }, []);
+
+  const roster = useMemo(
+    () => [...PRESET_CHARACTERS, ...customCharacters],
+    [customCharacters]
+  );
+
+  const selectedPlayer = useMemo(
+    () =>
+      roster.find((c) => c.id === selectedCharacterId) ?? PRESET_CHARACTERS[0],
+    [roster, selectedCharacterId]
+  );
+
+  const effectiveRival = useMemo(
+    () => pickDistinctBotCharacter(selectedPlayer, selectedRivalId, roster),
+    [selectedPlayer, selectedRivalId, roster]
+  );
+
   const contractReady = isProgramConfigured();
   const programId = getProgramIdString();
 
-  function buildPlayers(): PlayerConfig[] {
+  function selectPlayerCharacter(id: string) {
+    setSelectedCharacterId(id);
+    saveSelectedCharacterId(id);
+  }
+
+  function cycleRivalCharacter() {
+    const candidates = roster.filter(
+      (c) =>
+        c.id !== selectedPlayer.id &&
+        c.pieceColor.toLowerCase() !== selectedPlayer.pieceColor.toLowerCase()
+    );
+    if (candidates.length === 0) return;
+    const currentIndex = candidates.findIndex(
+      (c) => c.id === effectiveRival.id
+    );
+    const next = candidates[(currentIndex + 1) % candidates.length];
+    setSelectedRivalId(next.id);
+    saveSelectedRivalId(next.id);
+  }
+
+  function handleSaveCustomCharacter(profile: CharacterProfile) {
+    setCustomCharacters((curr) => {
+      const exists = curr.some((c) => c.id === profile.id);
+      const updated = exists
+        ? curr.map((c) => (c.id === profile.id ? profile : c))
+        : [...curr, profile];
+      saveCustomCharacters(updated);
+      return updated;
+    });
+    selectPlayerCharacter(profile.id);
+  }
+
+  function buildMatchSetup(): {
+    players: PlayerConfig[];
+    avatars: Record<string, CharacterProfile>;
+  } {
     const hostWallet = wallet.publicKey?.toBase58();
+    const p1Name = hostWallet
+      ? `${selectedPlayer.name} (${hostWallet.slice(0, 4)}..)`
+      : selectedPlayer.name;
+
     if (matchType === "bot") {
-      return [
+      return {
+        players: [
+          {
+            id: "p1",
+            name: p1Name,
+            walletAddress: hostWallet,
+            color: selectedPlayer.pieceColor,
+            isBot: false,
+          },
+          {
+            id: "bot-1",
+            name: effectiveRival.name,
+            color: effectiveRival.pieceColor,
+            isBot: true,
+          },
+        ],
+        avatars: {
+          p1: selectedPlayer,
+          "bot-1": effectiveRival,
+        },
+      };
+    }
+
+    return {
+      players: [
         {
           id: "p1",
-          name: hostWallet ? `Tú (${hostWallet.slice(0, 4)}..)` : "Tú",
+          name: p1Name,
           walletAddress: hostWallet,
-          color: "#C82828",
+          color: selectedPlayer.pieceColor,
           isBot: false,
         },
         {
-          id: "bot-1",
-          name: "Rival IA (Voz)",
-          color: "#1E56B0",
-          isBot: true,
+          id: "p2",
+          name: effectiveRival.name,
+          color: effectiveRival.pieceColor,
+          isBot: false,
         },
-      ];
-    }
-    return [
-      {
-        id: "p1",
-        name: hostWallet ? `Jugador 1 (${hostWallet.slice(0, 4)}..)` : "Jugador 1",
-        walletAddress: hostWallet,
-        color: "#C82828",
-        isBot: false,
+      ],
+      avatars: {
+        p1: selectedPlayer,
+        p2: effectiveRival,
       },
-      {
-        id: "p2",
-        name: "Jugador 2 (Local/Sala)",
-        color: "#D97706",
-        isBot: false,
-      },
-    ];
+    };
   }
 
   async function handleStartOnChain() {
@@ -112,9 +221,11 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
         maxPlayers: matchType === "bot" ? 1 : 2,
         stakeLamports,
       });
+      const setup = buildMatchSetup();
       onStartMatch({
         mode,
-        players: buildPlayers(),
+        players: setup.players,
+        avatars: setup.avatars,
         matchPda: res.matchPda,
         stakeLamports,
         roomCode: matchType === "multi" ? String(res.matchId).slice(-6) : undefined,
@@ -130,9 +241,11 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
 
   function handleStartDemo() {
     setErrorMsg(null);
+    const setup = buildMatchSetup();
     onStartMatch({
       mode,
-      players: buildPlayers(),
+      players: setup.players,
+      avatars: setup.avatars,
       stakeLamports: solToLamports(stakeSol),
       roomCode:
         matchType === "multi"
@@ -186,6 +299,171 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
           </div>
         </CardHeader>
       </Card>
+
+      {/* Character Selector & Custom Avatar Roster */}
+      <Card
+        data-testid="character-selector-card"
+        className="mb-6 border-2 border-[#D2B68A]"
+      >
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="h-4 w-4 text-[#C97A16]" />
+                Tu Personaje y Rival
+              </CardTitle>
+              <CardDescription>
+                Elige un aventurero de Katan o diseña tu propio avatar con color
+                de fichas.
+              </CardDescription>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedPlayer.isCustom && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingProfile(selectedPlayer);
+                    setCreatorOpen(true);
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="gold"
+                data-testid="open-avatar-creator-btn"
+                onClick={() => {
+                  setEditingProfile(null);
+                  setCreatorOpen(true);
+                }}
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Crear personaje
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            {/* Active Human Selection */}
+            <div className="flex items-center gap-3.5 rounded-2xl border-2 border-[#DDA842] bg-[#FBF1DA] px-4 py-2.5 shadow-sm">
+              <AvatarPortrait
+                appearance={selectedPlayer.appearance}
+                size="lg"
+                ringColor={selectedPlayer.pieceColor}
+                active
+                title={selectedPlayer.name}
+              />
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-lg font-extrabold text-[#23150D]">
+                    {selectedPlayer.name}
+                  </span>
+                  <Badge variant="gold" className="text-[10px]">
+                    {selectedPlayer.title}
+                  </Badge>
+                </div>
+                <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-[#5D432E]">
+                  <span
+                    className="inline-block h-3 w-3 rounded-full border border-black/25"
+                    style={{ backgroundColor: selectedPlayer.pieceColor }}
+                  />
+                  Tu personaje activo
+                </div>
+              </div>
+            </div>
+
+            {/* Active Opponent Preview */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4BC96] bg-[#EFE0C4] px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <AvatarPortrait
+                  appearance={effectiveRival.appearance}
+                  size="md"
+                  ringColor={effectiveRival.pieceColor}
+                  title={effectiveRival.name}
+                />
+                <div>
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#6E523A]">
+                    {matchType === "bot" ? "Rival IA" : "Jugador 2"}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-[#23150D]">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full border border-black/20"
+                      style={{ backgroundColor: effectiveRival.pieceColor }}
+                    />
+                    {effectiveRival.name}
+                  </div>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={cycleRivalCharacter}
+                title="Cambiar rival"
+                className="h-8 px-2.5 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Cambiar
+              </Button>
+            </div>
+          </div>
+
+          {/* Clickable Roster Strip */}
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {roster.map((char) => {
+              const selected = char.id === selectedPlayer.id;
+              return (
+                <button
+                  key={char.id}
+                  type="button"
+                  data-testid={`avatar-option-${char.id}`}
+                  onClick={() => selectPlayerCharacter(char.id)}
+                  className={cn(
+                    "flex min-w-[116px] shrink-0 flex-col items-center rounded-xl border-2 px-3 py-2 text-center transition-all",
+                    selected
+                      ? "border-[#C97A16] bg-[#FBECC8] shadow-sm"
+                      : "border-[#DEC9A6] bg-[#FFF8EB] hover:border-[#C2A06E]"
+                  )}
+                >
+                  <AvatarPortrait
+                    appearance={char.appearance}
+                    size="md"
+                    ringColor={char.pieceColor}
+                    active={selected}
+                    title={char.name}
+                  />
+                  <div className="mt-1.5 max-w-[100px] truncate text-xs font-extrabold text-[#23150D]">
+                    {char.name}
+                  </div>
+                  <div className="flex items-center gap-1 text-[10px] font-semibold text-[#6E523A]">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{ backgroundColor: char.pieceColor }}
+                    />
+                    {char.title}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      <AvatarCreatorModal
+        open={creatorOpen}
+        initialProfile={editingProfile}
+        onOpenChange={setCreatorOpen}
+        onSave={handleSaveCustomCharacter}
+      />
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
