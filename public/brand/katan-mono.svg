@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="katan-mono-title katan-mono-desc">
+  <title id="katan-mono-title">Katan Monochrome Stamp</title>
+  <desc id="katan-mono-desc">Single-color vector stamp of the Katan mark using currentColor and pure solid fills without gradients.</desc>
+
+  <g fill="currentColor">
+    <!-- Layer 1: Hollow outer hexagon frame -->
+    <g id="layer-outer-frame">
+      <path
+        fill-rule="evenodd"
+        d="M 128 14 L 226.73 71 L 226.73 185 L 128 242 L 29.27 185 L 29.27 71 Z M 128 30 L 43.13 79 L 43.13 177 L 128 226 L 212.87 177 L 212.87 79 Z"
+      />
+    </g>
+
+    <!-- Layer 2: Inner hexagon collar ring -->
+    <g id="layer-inner-shield">
+      <path
+        fill-rule="evenodd"
+        fill-opacity="0.72"
+        d="M 128 44 L 200.75 86 L 200.75 170 L 128 212 L 55.25 170 L 55.25 86 Z M 128 49 L 59.58 88.5 L 59.58 167.5 L 128 207 L 196.42 167.5 L 196.42 88.5 Z"
+      />
+    </g>
+
+    <!-- Layer 3: Architectural K monogram -->
+    <g id="layer-monogram-k">
+      <path id="k-settlement-pillar" d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" />
+      <path id="k-upper-arm" d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" />
+      <path id="k-lower-arm" d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" />
+    </g>
+
+    <!-- Layer 4: Solana triad accent bars -->
+    <g id="layer-solana-triad">
+      <path id="solana-bar-1" d="M 159 117 L 176 117 L 173 122 L 156 122 Z" />
+      <path id="solana-bar-2" d="M 156 125.5 L 173 125.5 L 176 130.5 L 159 130.5 Z" />
+      <path id="solana-bar-3" d="M 159 134 L 176 134 L 173 139 L 156 139 Z" />
+    </g>
+  </g>
+</svg>

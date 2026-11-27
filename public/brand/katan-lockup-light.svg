@@ -1,0 +1,215 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" width="760" height="220" role="img" aria-labelledby="katan-lockup-light-title katan-lockup-light-desc">
+  <title id="katan-lockup-light-title">Katan Horizontal Lockup (Light Surface)</title>
+  <desc id="katan-lockup-light-desc">Modular horizontal brand lockup for light parchment backgrounds, combining the Katan hexagonal mark, walnut-ink pure-vector wordmark, and detachable geometric tagline.</desc>
+
+  <defs>
+    <style>
+      .katan-lockup-light-root {
+        --katan-gold-hi: #F4C878;
+        --katan-gold-mid: #E59C35;
+        --katan-gold-lo: #B46910;
+        --katan-gold-rim: #FFF3D1;
+        --katan-shield-hi: #2C1C12;
+        --katan-shield-mid: #1A110B;
+        --katan-shield-lo: #120A06;
+        --katan-mono-hi: #FFF6DF;
+        --katan-mono-mid: #F4C878;
+        --katan-mono-lo: #D99124;
+        --katan-warm-hi: #E59C35;
+        --katan-warm-lo: #C97A16;
+        --katan-wheat: #D49B27;
+        --katan-ocean: #2B84A8;
+        --katan-brick: #B6492D;
+        --katan-wood: #236B42;
+        --katan-sheep: #6CA638;
+        --katan-ore: #697180;
+        --katan-solana-start: #47A9CF;
+        --katan-solana-mid: #7AD4D8;
+        --katan-solana-end: #F4C878;
+        --katan-wordmark-ink: #23150D;
+        --katan-wordmark-accent: #C97A16;
+        --katan-tagline-ink: #5D432E;
+      }
+      .token-gold-hi { stop-color: var(--katan-gold-hi, #F4C878); }
+      .token-gold-mid { stop-color: var(--katan-gold-mid, #E59C35); }
+      .token-gold-lo { stop-color: var(--katan-gold-lo, #B46910); }
+      .token-gold-rim { stroke: var(--katan-gold-rim, #FFF3D1); }
+      .token-shield-hi { stop-color: var(--katan-shield-hi, #2C1C12); }
+      .token-shield-mid { stop-color: var(--katan-shield-mid, #1A110B); }
+      .token-shield-lo { stop-color: var(--katan-shield-lo, #120A06); }
+      .token-mono-hi { stop-color: var(--katan-mono-hi, #FFF6DF); }
+      .token-mono-mid { stop-color: var(--katan-mono-mid, #F4C878); }
+      .token-mono-lo { stop-color: var(--katan-mono-lo, #D99124); }
+      .token-warm-hi { stop-color: var(--katan-warm-hi, #E59C35); }
+      .token-warm-lo { stop-color: var(--katan-warm-lo, #C97A16); }
+      .token-wheat { fill: var(--katan-wheat, #D49B27); }
+      .token-ocean { fill: var(--katan-ocean, #2B84A8); }
+      .token-brick { fill: var(--katan-brick, #B6492D); }
+      .token-wood { fill: var(--katan-wood, #236B42); }
+      .token-sheep { fill: var(--katan-sheep, #6CA638); }
+      .token-ore { fill: var(--katan-ore, #697180); }
+      .token-sol-start { stop-color: var(--katan-solana-start, #47A9CF); }
+      .token-sol-mid { stop-color: var(--katan-solana-mid, #7AD4D8); }
+      .token-sol-end { stop-color: var(--katan-solana-end, #F4C878); }
+      .token-wordmark-ink { fill: var(--katan-wordmark-ink, #23150D); }
+      .token-wordmark-accent { fill: var(--katan-wordmark-accent, #C97A16); }
+      .token-tagline-ink { fill: var(--katan-tagline-ink, #5D432E); }
+    </style>
+
+    <linearGradient id="katan-lockup-light-gold-bevel" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F4C878" class="token-gold-hi" />
+      <stop offset="50%" stop-color="#E59C35" class="token-gold-mid" />
+      <stop offset="100%" stop-color="#B46910" class="token-gold-lo" />
+    </linearGradient>
+
+    <radialGradient id="katan-lockup-light-walnut-shield" cx="46%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#2C1C12" class="token-shield-hi" />
+      <stop offset="68%" stop-color="#1A110B" class="token-shield-mid" />
+      <stop offset="100%" stop-color="#120A06" class="token-shield-lo" />
+    </radialGradient>
+
+    <linearGradient id="katan-lockup-light-gold-light" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#FFF6DF" class="token-mono-hi" />
+      <stop offset="48%" stop-color="#F4C878" class="token-mono-mid" />
+      <stop offset="100%" stop-color="#D99124" class="token-mono-lo" />
+    </linearGradient>
+
+    <linearGradient id="katan-lockup-light-gold-warm" x1="20%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#E59C35" class="token-warm-hi" />
+      <stop offset="100%" stop-color="#C97A16" class="token-warm-lo" />
+    </linearGradient>
+
+    <linearGradient id="katan-lockup-light-solana-accent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#47A9CF" class="token-sol-start" />
+      <stop offset="52%" stop-color="#7AD4D8" class="token-sol-mid" />
+      <stop offset="100%" stop-color="#F4C878" class="token-sol-end" />
+    </linearGradient>
+
+    <clipPath id="katan-lockup-light-shield-clip">
+      <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" />
+    </clipPath>
+  </defs>
+
+  <g class="katan-lockup-light-root">
+    <!-- Module 1: Emblem mark on the left -->
+    <g id="layer-mark" transform="translate(18, 10.16) scale(0.78)">
+      <g id="layer-outer-frame">
+        <polygon
+          points="128,14 226.73,71 226.73,185 128,242 29.27,185 29.27,71"
+          fill="url(#katan-lockup-light-gold-bevel)"
+          stroke="#FFF3D1"
+          stroke-opacity="0.45"
+          stroke-width="1.5"
+          stroke-linejoin="round"
+          class="token-gold-rim"
+        />
+        <polyline
+          points="29.27,185 29.27,71 128,14 226.73,71"
+          fill="none"
+          stroke="#FFF3D1"
+          stroke-opacity="0.72"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="token-gold-rim"
+        />
+        <polygon points="128,26 216.33,77 216.33,179 128,230 39.67,179 39.67,77" fill="#160E09" />
+      </g>
+
+      <g id="layer-resource-ring">
+        <g id="facet-wheat">
+          <polygon points="128,28 214.6,78 197.28,88 128,48" fill="#D49B27" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-wheat" />
+        </g>
+        <g id="facet-ocean">
+          <polygon points="214.6,78 214.6,178 197.28,168 197.28,88" fill="#2B84A8" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-ocean" />
+        </g>
+        <g id="facet-brick">
+          <polygon points="214.6,178 128,228 128,208 197.28,168" fill="#B6492D" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-brick" />
+        </g>
+        <g id="facet-wood">
+          <polygon points="128,228 41.4,178 58.72,168 128,208" fill="#236B42" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-wood" />
+        </g>
+        <g id="facet-sheep">
+          <polygon points="41.4,178 41.4,78 58.72,88 58.72,168" fill="#6CA638" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-sheep" />
+        </g>
+        <g id="facet-ore">
+          <polygon points="41.4,78 128,28 128,48 58.72,88" fill="#697180" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-ore" />
+        </g>
+      </g>
+
+      <g id="layer-inner-shield">
+        <polygon points="128,50 195.55,89 195.55,167 128,206 60.45,167 60.45,89" fill="url(#katan-lockup-light-gold-bevel)" />
+        <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" fill="url(#katan-lockup-light-walnut-shield)" stroke="#FFF3D1" stroke-opacity="0.18" stroke-width="1" />
+      </g>
+
+      <g id="layer-hex-grid-hint" clip-path="url(#katan-lockup-light-shield-clip)" fill="none" stroke="#E59C35" stroke-opacity="0.14" stroke-width="1.2" stroke-linejoin="round">
+        <polygon points="146,128 137,143.59 119,143.59 110,128 119,112.41 137,112.41" />
+        <polygon points="146,96.82 137,112.41 119,112.41 110,96.82 119,81.24 137,81.24" />
+        <polygon points="173,112.41 164,128 146,128 137,112.41 146,96.82 164,96.82" />
+        <polygon points="173,143.59 164,159.18 146,159.18 137,143.59 146,128 164,128" />
+        <polygon points="146,159.18 137,174.76 119,174.76 110,159.18 119,143.59 137,143.59" />
+        <polygon points="119,143.59 110,159.18 92,159.18 83,143.59 92,128 110,128" />
+        <polygon points="119,112.41 110,128 92,128 83,112.41 92,96.82 110,96.82" />
+      </g>
+
+      <g id="layer-monogram-k">
+        <g id="k-settlement-pillar">
+          <path d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" fill="url(#katan-lockup-light-gold-light)" />
+          <path d="M 99 79 L 109 90 L 109 170 L 99 170 Z" fill="#140D08" fill-opacity="0.12" />
+        </g>
+        <path id="k-upper-arm" d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" fill="url(#katan-lockup-light-gold-light)" />
+        <path id="k-lower-arm" d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" fill="url(#katan-lockup-light-gold-warm)" />
+      </g>
+
+      <g id="layer-solana-triad" fill="url(#katan-lockup-light-solana-accent)">
+        <path d="M 159 117 L 176 117 L 173 122 L 156 122 Z" />
+        <path d="M 156 125.5 L 173 125.5 L 176 130.5 L 159 130.5 Z" />
+        <path d="M 159 134 L 176 134 L 173 139 L 156 139 Z" />
+      </g>
+    </g>
+
+    <!-- Module 2: Pure-vector KATAN wordmark in walnut ink -->
+    <g id="layer-wordmark" transform="translate(232, 24) scale(1.25)">
+      <g id="letter-K">
+        <path d="M 18 24 L 24.5 18 L 31 24 L 31 88 L 18 88 Z" fill="#23150D" class="token-wordmark-ink" />
+        <path d="M 35 53 L 60 20 L 75 20 L 47 56 L 35 56 Z" fill="#23150D" class="token-wordmark-ink" />
+        <path d="M 41 54 L 51 50.8 L 76 88 L 60 88 Z" fill="#C97A16" class="token-wordmark-accent" />
+      </g>
+      <g id="letter-A-1">
+        <path d="M 90 88 L 115 20 L 129 20 L 154 88 L 140 88 L 122 36 L 104 88 Z" fill="#23150D" class="token-wordmark-ink" />
+        <path d="M 110 64 L 134 64 L 137 74 L 107 74 Z" fill="#C97A16" class="token-wordmark-accent" />
+      </g>
+      <g id="letter-T">
+        <path d="M 164 20 H 222 V 32 H 199.5 V 88 H 186.5 V 32 H 164 Z" fill="#23150D" class="token-wordmark-ink" />
+      </g>
+      <g id="letter-A-2">
+        <path d="M 232 88 L 257 20 L 271 20 L 296 88 L 282 88 L 264 36 L 246 88 Z" fill="#23150D" class="token-wordmark-ink" />
+        <path d="M 252 64 L 276 64 L 279 74 L 249 74 Z" fill="#C97A16" class="token-wordmark-accent" />
+      </g>
+      <g id="letter-N">
+        <path d="M 314 20 H 327 L 363 67 V 20 H 376 V 88 H 363 L 327 41 V 88 H 314 Z" fill="#23150D" class="token-wordmark-ink" />
+      </g>
+    </g>
+
+    <!-- Module 3: Detachable geometric divider & caption -->
+    <g id="layer-tagline">
+      <line x1="255" y1="150" x2="702" y2="150" stroke="#C97A16" stroke-opacity="0.45" stroke-width="1.5" />
+      <polygon points="262,168 266.33,170.5 266.33,175.5 262,178 257.67,175.5 257.67,170.5" fill="#C97A16" />
+      <text
+        x="278"
+        y="177.5"
+        fill="#5D432E"
+        font-family="'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif"
+        font-size="13"
+        font-weight="700"
+        letter-spacing="4.4"
+        class="token-tagline-ink"
+      >HEX STRATEGY · SOLANA</text>
+      <g fill="#2B84A8" transform="translate(658, 165)">
+        <path d="M 3 0 L 18 0 L 15.5 4 L 0.5 4 Z" />
+        <path d="M 0.5 6 L 15.5 6 L 18 10 L 3 10 Z" />
+        <path d="M 3 12 L 18 12 L 15.5 16 L 0.5 16 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

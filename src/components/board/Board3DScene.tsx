@@ -14,6 +14,10 @@ import {
   VertexNode,
 } from "@/game/types";
 import {
+  HexHarvestBadge,
+  computeHexHarvestBadges,
+} from "@/lib/matchStats";
+import {
   DIE_BOX_FACES,
   DiceLandingSpots,
   DieFaceValue,
@@ -27,6 +31,7 @@ import {
 } from "./board3dGeometry";
 import {
   getDieFaceTexture,
+  getHarvestBadgeTexture,
   getNumberTokenTexture,
   getPortSignTexture,
   getTerrainTexture,
@@ -38,6 +43,7 @@ export type CameraPreset = "tabletop" | "top";
 
 export interface Board3DSceneProps {
   state: GameState;
+  displayDice: [number, number] | null;
   rollSeq: number;
   interactionMode: "settlement" | "road" | "city" | "robber" | null;
   validVertices: string[];
@@ -126,10 +132,12 @@ function lerp(a: number, b: number, t: number): number {
 function CameraController({
   mode,
   cameraView,
+  isVictory,
   resetToken,
 }: {
   mode: GameState["mode"];
   cameraView: CameraPreset;
+  isVictory: boolean;
   resetToken: number;
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
@@ -137,21 +145,34 @@ function CameraController({
 
   useEffect(() => {
     const isClassic = mode === "classic";
-    const pos: [number, number, number] =
+    let pos: [number, number, number] =
       cameraView === "top"
         ? isClassic
-          ? [0, 10.2, 1.2]
-          : [0, 6.9, 0.85]
+          ? [0, 10.6, 1.35]
+          : [0, 7.2, 0.95]
         : isClassic
-        ? [0, 6.3, 7.2]
-        : [0, 4.35, 4.95];
+        ? [0, 6.4, 7.35]
+        : [0, 4.45, 5.15];
+
+    if (isVictory) {
+      pos = isClassic ? [0.6, 4.9, 5.6] : [0.4, 3.3, 3.85];
+    }
+
+    const target: [number, number, number] =
+      cameraView === "top"
+        ? isClassic
+          ? [0, 0, 0.25]
+          : [0, 0, 0.18]
+        : isClassic
+        ? [0, -0.1, 0.42]
+        : [0, -0.1, 0.34];
 
     camera.position.set(pos[0], pos[1], pos[2]);
     if (controlsRef.current) {
-      controlsRef.current.target.set(0, 0, 0.1);
+      controlsRef.current.target.set(target[0], target[1], target[2]);
       controlsRef.current.update();
     }
-  }, [camera, mode, cameraView, resetToken]);
+  }, [camera, mode, cameraView, isVictory, resetToken]);
 
   return (
     <OrbitControls
@@ -160,7 +181,7 @@ function CameraController({
       enableDamping
       dampingFactor={0.08}
       minDistance={2.8}
-      maxDistance={14.5}
+      maxDistance={15.0}
       minPolarAngle={0.14}
       maxPolarAngle={Math.PI / 2.22}
     />
@@ -293,7 +314,6 @@ function AnimatedDice3D({
 
     const [rx1, ry1, rz1] = getDieFaceEuler(face1);
     const [rx2, ry2, rz2] = getDieFaceEuler(face2);
-
     const gatherYCenter = 0.22;
 
     if (die1YawRef.current && die1MeshRef.current) {
@@ -418,7 +438,14 @@ function TerrainMiniatureProps({
   q: number;
   r: number;
 }) {
-  const count = terrain === "desert" ? 3 : 5;
+  const count =
+    terrain === "wood"
+      ? 8
+      : terrain === "wheat" || terrain === "sheep"
+      ? 6
+      : terrain === "desert"
+      ? 3
+      : 5;
   const offsets = useMemo(() => getTilePropPositions(q, r, count), [q, r, count]);
 
   return (
@@ -432,61 +459,61 @@ function TerrainMiniatureProps({
         >
           {terrain === "wood" && (
             <>
-              <mesh position={[0, 0.04, 0]} castShadow>
-                <cylinderGeometry args={[0.02, 0.025, 0.08, 6]} />
+              <mesh position={[0, 0.045, 0]} castShadow>
+                <cylinderGeometry args={[0.022, 0.028, 0.09, 6]} />
                 <meshStandardMaterial color="#5C3A21" roughness={0.85} />
               </mesh>
-              <mesh position={[0, 0.12, 0]} castShadow>
-                <coneGeometry args={[0.085, 0.15, 7]} />
-                <meshStandardMaterial color="#1F592C" roughness={0.75} />
+              <mesh position={[0, 0.13, 0]} castShadow>
+                <coneGeometry args={[0.095, 0.17, 7]} />
+                <meshStandardMaterial color="#1D592B" roughness={0.75} />
               </mesh>
-              <mesh position={[0, 0.19, 0]} castShadow>
-                <coneGeometry args={[0.06, 0.11, 7]} />
-                <meshStandardMaterial color="#2D783D" roughness={0.72} />
+              <mesh position={[0, 0.21, 0]} castShadow>
+                <coneGeometry args={[0.068, 0.125, 7]} />
+                <meshStandardMaterial color="#2D7E3F" roughness={0.72} />
               </mesh>
             </>
           )}
 
           {terrain === "ore" && (
             <>
-              <mesh position={[0, 0.085, 0]} castShadow>
-                <coneGeometry args={[0.11, 0.18, 5]} />
+              <mesh position={[0, 0.1, 0]} castShadow>
+                <coneGeometry args={[0.125, 0.21, 5]} />
                 <meshStandardMaterial color="#585F6B" roughness={0.85} />
               </mesh>
-              <mesh position={[0, 0.145, 0]}>
-                <coneGeometry args={[0.042, 0.065, 5]} />
-                <meshStandardMaterial color="#E6EEF7" roughness={0.55} />
+              <mesh position={[0, 0.17, 0]}>
+                <coneGeometry args={[0.048, 0.075, 5]} />
+                <meshStandardMaterial color="#EEF4FA" roughness={0.55} />
               </mesh>
             </>
           )}
 
           {terrain === "brick" && (
-            <mesh position={[0, 0.035, 0]} castShadow>
-              <cylinderGeometry args={[0.08, 0.12, 0.075, 6]} />
-              <meshStandardMaterial color="#B54829" roughness={0.82} />
+            <mesh position={[0, 0.04, 0]} castShadow>
+              <cylinderGeometry args={[0.085, 0.125, 0.085, 6]} />
+              <meshStandardMaterial color="#BA4A2B" roughness={0.82} />
             </mesh>
           )}
 
           {terrain === "wheat" && (
             <>
-              <mesh position={[0, 0.035, 0]} castShadow>
-                <cylinderGeometry args={[0.065, 0.085, 0.07, 8]} />
+              <mesh position={[0, 0.038, 0]} castShadow>
+                <cylinderGeometry args={[0.07, 0.09, 0.075, 8]} />
                 <meshStandardMaterial color="#E0A624" roughness={0.76} />
               </mesh>
-              <mesh position={[0, 0.075, 0]}>
-                <coneGeometry args={[0.055, 0.045, 8]} />
-                <meshStandardMaterial color="#F2C94C" roughness={0.7} />
+              <mesh position={[0, 0.08, 0]}>
+                <coneGeometry args={[0.058, 0.05, 8]} />
+                <meshStandardMaterial color="#F6CE52" roughness={0.7} />
               </mesh>
             </>
           )}
 
           {terrain === "sheep" && (
-            <group position={[0, 0.042, 0]}>
+            <group position={[0, 0.045, 0]}>
               <mesh castShadow>
-                <sphereGeometry args={[0.055, 10, 10]} />
-                <meshStandardMaterial color="#FBF7EE" roughness={0.85} />
+                <sphereGeometry args={[0.058, 10, 10]} />
+                <meshStandardMaterial color="#FFFDF7" roughness={0.85} />
               </mesh>
-              <mesh position={[0.05, 0.015, 0]}>
+              <mesh position={[0.052, 0.015, 0]}>
                 <sphereGeometry args={[0.025, 8, 8]} />
                 <meshStandardMaterial color="#382A22" roughness={0.8} />
               </mesh>
@@ -511,12 +538,45 @@ function TerrainMiniatureProps({
   );
 }
 
+function HarvestPopBadge({
+  badge,
+  offsetX,
+}: {
+  badge: HexHarvestBadge;
+  offsetX: number;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const tex = useMemo(
+    () => getHarvestBadgeTexture(badge.amount, badge.color),
+    [badge.amount, badge.color]
+  );
+
+  useFrame(({ clock }) => {
+    if (!groupRef.current) return;
+    groupRef.current.position.y = 0.56 + Math.sin(clock.getElapsedTime() * 4.5) * 0.06;
+  });
+
+  if (!tex) return null;
+
+  return (
+    <group ref={groupRef} position={[offsetX, 0.56, 0.18]}>
+      <Billboard>
+        <mesh raycast={noopRaycast}>
+          <circleGeometry args={[0.2, 24]} />
+          <meshBasicMaterial map={tex} transparent alphaTest={0.2} />
+        </mesh>
+      </Billboard>
+    </group>
+  );
+}
+
 function HexTileMesh({
   hex,
   hexSize,
   hasRobber,
   isRobberTarget,
   isHotDice,
+  harvestBadges,
   robberGeometry,
   onHexClick,
 }: {
@@ -525,6 +585,7 @@ function HexTileMesh({
   hasRobber: boolean;
   isRobberTarget: boolean;
   isHotDice: boolean;
+  harvestBadges: HexHarvestBadge[];
   robberGeometry: THREE.LatheGeometry;
   onHexClick: (hexId: string) => void;
 }) {
@@ -541,18 +602,48 @@ function HexTileMesh({
   const robberPos: [number, number, number] =
     hex.numberToken !== null ? [0.28, 0.095, 0.22] : [0.02, 0.09, 0.02];
 
+  const glowColor =
+    harvestBadges.length === 1
+      ? harvestBadges[0].color
+      : harvestBadges.length > 1
+      ? "#F5C156"
+      : null;
+
   return (
     <group position={[wx, 0, wz]}>
-      <mesh position={[0, -0.02, 0]} receiveShadow castShadow>
-        <cylinderGeometry args={[0.985, 1.0, 0.16, 6]} />
+      {/* Coastal seafoam ripple & earthy cliff base */}
+      <mesh
+        position={[0, -0.036, 0]}
+        rotation={[-Math.PI / 2, 0, Math.PI / 6]}
+        raycast={noopRaycast}
+      >
+        <ringGeometry args={[0.98, 1.08, 6]} />
+        <meshBasicMaterial color="#E6F9FF" transparent opacity={0.3} />
+      </mesh>
+
+      <mesh position={[0, -0.065, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[0.985, 1.045, 0.21, 6]} />
+        <meshStandardMaterial color="#59412D" roughness={0.85} />
+      </mesh>
+
+      {/* Cream outer tile border bevel */}
+      <mesh position={[0, -0.005, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[0.985, 1.0, 0.145, 6]} />
         <meshStandardMaterial
-          color={isRobberTarget && hovered ? "#FCA5A5" : "#EBD6AC"}
-          roughness={0.62}
+          color={
+            isRobberTarget && hovered
+              ? "#FCA5A5"
+              : glowColor
+              ? glowColor
+              : "#ECD8B0"
+          }
+          roughness={0.58}
         />
       </mesh>
 
+      {/* Painted terrain hex cap */}
       <mesh
-        position={[0, 0.015, 0]}
+        position={[0, 0.02, 0]}
         receiveShadow
         onClick={(e) => {
           if (!isRobberTarget) return;
@@ -572,13 +663,34 @@ function HexTileMesh({
         }}
       >
         <cylinderGeometry args={[0.915, 0.93, 0.145, 6]} />
-        <meshStandardMaterial map={terrainTex} roughness={0.8} metalness={0.02} />
+        <meshStandardMaterial map={terrainTex} roughness={0.78} metalness={0.02} />
       </mesh>
 
       <TerrainMiniatureProps terrain={hex.terrain} q={hex.q} r={hex.r} />
 
+      {/* Player-colored bright inner rim when producing */}
+      {glowColor && (
+        <mesh
+          position={[0, 0.098, 0]}
+          rotation={[-Math.PI / 2, 0, Math.PI / 6]}
+          raycast={noopRaycast}
+        >
+          <ringGeometry args={[0.84, 0.93, 6]} />
+          <meshBasicMaterial color={glowColor} transparent opacity={0.95} />
+        </mesh>
+      )}
+
+      {/* Floating ×1 / ×2 harvest badges */}
+      {harvestBadges.map((b, idx) => (
+        <HarvestPopBadge
+          key={b.playerId}
+          badge={b}
+          offsetX={(idx - (harvestBadges.length - 1) / 2) * 0.44}
+        />
+      ))}
+
       {isRobberTarget && (
-        <mesh position={[0, 0.095, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
+        <mesh position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
           <ringGeometry args={[0.76, 0.89, 6]} />
           <meshBasicMaterial
             color={hovered ? "#EF4444" : "#F87171"}
@@ -589,7 +701,7 @@ function HexTileMesh({
       )}
 
       {hex.numberToken !== null && numberTex && (
-        <group position={[0, 0.095, 0]}>
+        <group position={[0, 0.098, 0]}>
           <mesh castShadow receiveShadow>
             <cylinderGeometry args={[0.3, 0.312, 0.048, 32]} />
             <meshStandardMaterial color="#E6CE9D" roughness={0.5} />
@@ -636,7 +748,7 @@ function PulsingBeacon({
     ringRef.current.scale.set(pulse, pulse, 1);
   });
   return (
-    <mesh ref={ringRef} position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh ref={ringRef} position={[0, 0.105, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <ringGeometry args={[radius * 0.62, radius, 24]} />
       <meshBasicMaterial color={color} transparent opacity={0.92} />
     </mesh>
@@ -668,33 +780,35 @@ function VertexPiece({
   return (
     <group position={[wx, 0, wz]}>
       {vertex.building?.type === "settlement" && ownerColor && (
-        <mesh
-          geometry={settlementGeometry}
-          position={[0, 0.085, 0]}
-          castShadow
-          receiveShadow
-        >
-          <meshStandardMaterial
-            color={ownerColor}
-            roughness={0.38}
-            metalness={0.06}
-          />
-        </mesh>
+        <group position={[0, 0.088, 0]}>
+          <mesh position={[0, 0.01, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.145, 0.155, 0.022, 16]} />
+            <meshStandardMaterial color="#24160D" roughness={0.65} />
+          </mesh>
+          <mesh geometry={settlementGeometry} position={[0, 0.015, 0]} castShadow receiveShadow>
+            <meshStandardMaterial
+              color={ownerColor}
+              roughness={0.36}
+              metalness={0.08}
+            />
+          </mesh>
+        </group>
       )}
 
       {vertex.building?.type === "city" && ownerColor && (
-        <mesh
-          geometry={cityGeometry}
-          position={[0, 0.085, 0]}
-          castShadow
-          receiveShadow
-        >
-          <meshStandardMaterial
-            color={ownerColor}
-            roughness={0.36}
-            metalness={0.08}
-          />
-        </mesh>
+        <group position={[0, 0.088, 0]}>
+          <mesh position={[0, 0.012, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.195, 0.21, 0.026, 16]} />
+            <meshStandardMaterial color="#24160D" roughness={0.65} />
+          </mesh>
+          <mesh geometry={cityGeometry} position={[0, 0.018, 0]} castShadow receiveShadow>
+            <meshStandardMaterial
+              color={ownerColor}
+              roughness={0.34}
+              metalness={0.1}
+            />
+          </mesh>
+        </group>
       )}
 
       {isValidBuild && (
@@ -774,14 +888,20 @@ function EdgeRoad({
   return (
     <group position={[tr.x, 0.125, tr.z]} rotation={[0, tr.rotationY, 0]}>
       {ownerColor && (
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[tr.length * 0.66, 0.09, 0.135]} />
-          <meshStandardMaterial
-            color={ownerColor}
-            roughness={0.4}
-            metalness={0.06}
-          />
-        </mesh>
+        <group>
+          <mesh position={[0, -0.025, 0]} receiveShadow>
+            <boxGeometry args={[tr.length * 0.68, 0.03, 0.165]} />
+            <meshStandardMaterial color="#24160D" roughness={0.7} />
+          </mesh>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[tr.length * 0.65, 0.088, 0.132]} />
+            <meshStandardMaterial
+              color={ownerColor}
+              roughness={0.38}
+              metalness={0.07}
+            />
+          </mesh>
+        </group>
       )}
 
       {!ownerColor && isValid && (
@@ -861,10 +981,10 @@ function PortMarker({
           <meshStandardMaterial color="#8A5A32" roughness={0.75} />
         </mesh>
       ))}
-      <Billboard position={[tr.dockX, 0.24, tr.dockZ]}>
-        <mesh>
-          <planeGeometry args={[0.56, 0.32]} />
-          <meshBasicMaterial map={signTex} />
+      <Billboard position={[tr.dockX, 0.26, tr.dockZ]}>
+        <mesh raycast={noopRaycast}>
+          <circleGeometry args={[0.27, 32]} />
+          <meshBasicMaterial map={signTex} transparent alphaTest={0.2} />
         </mesh>
       </Billboard>
     </group>
@@ -873,6 +993,7 @@ function PortMarker({
 
 function KatanSceneContent({
   state,
+  displayDice,
   rollSeq,
   interactionMode,
   validVertices,
@@ -909,65 +1030,78 @@ function KatanSceneContent({
   const validVertexSet = useMemo(() => new Set(validVertices), [validVertices]);
   const validEdgeSet = useMemo(() => new Set(validEdges), [validEdges]);
 
+  const harvestByHex = useMemo(() => computeHexHarvestBadges(state), [state]);
+
   const activeDiceSum = state.lastDice
     ? state.lastDice[0] + state.lastDice[1]
     : null;
-  const seaRadius = state.mode === "quick" ? 3.6 : 5.4;
+  const seaRadius = state.mode === "quick" ? 3.7 : 5.45;
   const hexSize = state.board.hexSize;
 
   return (
     <>
-      <color attach="background" args={["#1A100A"]} />
-      <fog attach="fog" args={["#1A100A", 16, 28]} />
+      {/* Warmly lit dining table atmosphere without black corners */}
+      <color attach="background" args={["#321E12"]} />
+      <fog attach="fog" args={["#26160D", 28, 52]} />
 
-      <hemisphereLight args={["#FFEED8", "#4D321E", 0.92]} />
+      <hemisphereLight args={["#FFF3E0", "#5C3A21", 1.12]} />
       <directionalLight
-        position={[4.8, 8.6, 5.4]}
-        intensity={1.95}
-        color="#FFF3DB"
+        position={[-4.5, 9.2, 5.0]}
+        intensity={2.1}
+        color="#FFF5E1"
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-near={1}
-        shadow-camera-far={26}
-        shadow-camera-left={-8}
-        shadow-camera-right={8}
-        shadow-camera-top={8}
-        shadow-camera-bottom={-8}
+        shadow-camera-far={28}
+        shadow-camera-left={-9}
+        shadow-camera-right={9}
+        shadow-camera-top={9}
+        shadow-camera-bottom={-9}
         shadow-bias={-0.0004}
       />
-      <directionalLight position={[-5, 4, -4]} intensity={0.45} color="#CBE5F5" />
+      <directionalLight position={[6, 4.5, -4]} intensity={0.55} color="#CBE5F5" />
 
-      {/* Walnut wood table underneath */}
+      {/* Full-viewport walnut plank dining table */}
       <mesh position={[0, -0.35, 0]} receiveShadow>
-        <boxGeometry args={[30, 0.3, 30]} />
+        <boxGeometry args={[46, 0.3, 46]} />
         <meshStandardMaterial
           map={woodTex}
-          color="#6E4A2F"
-          roughness={0.78}
+          color="#9E6E47"
+          roughness={0.72}
           metalness={0.04}
         />
       </mesh>
 
-      {/* Carved wooden outer ocean harbor frame */}
+      {/* Dark walnut octagonal board bezel */}
       <mesh
         position={[0, -0.15, 0]}
-        rotation={[0, Math.PI / 6, 0]}
+        rotation={[0, Math.PI / 8, 0]}
         receiveShadow
         castShadow
       >
-        <cylinderGeometry args={[seaRadius + 0.24, seaRadius + 0.34, 0.18, 6]} />
-        <meshStandardMaterial color="#6D4728" roughness={0.68} />
+        <cylinderGeometry args={[seaRadius + 0.36, seaRadius + 0.48, 0.22, 8]} />
+        <meshStandardMaterial color="#27160C" roughness={0.62} />
       </mesh>
 
-      {/* Coastal azure sea surface */}
+      {/* Brushed-gold inner trim line around the octagon */}
+      <mesh
+        position={[0, -0.036, 0]}
+        rotation={[-Math.PI / 2, 0, Math.PI / 8]}
+        raycast={noopRaycast}
+      >
+        <ringGeometry args={[seaRadius + 0.03, seaRadius + 0.11, 8]} />
+        <meshStandardMaterial color="#E0AC48" roughness={0.35} metalness={0.35} />
+      </mesh>
+
+      {/* Coastal turquoise ocean frame */}
       <mesh
         position={[0, -0.11, 0]}
-        rotation={[0, Math.PI / 6, 0]}
+        rotation={[0, Math.PI / 8, 0]}
         receiveShadow
       >
-        <cylinderGeometry args={[seaRadius, seaRadius + 0.04, 0.14, 6]} />
-        <meshStandardMaterial map={waterTex} roughness={0.42} metalness={0.05} />
+        <cylinderGeometry args={[seaRadius + 0.04, seaRadius + 0.08, 0.14, 8]} />
+        <meshStandardMaterial map={waterTex} roughness={0.38} metalness={0.06} />
       </mesh>
 
       {Object.values(state.board.hexes).map((hex) => {
@@ -980,6 +1114,7 @@ function KatanSceneContent({
             hasRobber={hasRobber}
             isRobberTarget={interactionMode === "robber" && !hasRobber}
             isHotDice={activeDiceSum !== null && hex.numberToken === activeDiceSum}
+            harvestBadges={harvestByHex[hex.id] ?? []}
             robberGeometry={robberGeometry}
             onHexClick={onHexClick}
           />
@@ -1028,12 +1163,13 @@ function KatanSceneContent({
         />
       ))}
 
-      {/* Tabletop-proportioned 3D dice landing directly on board hexes */}
-      <AnimatedDice3D dice={state.lastDice} rollSeq={rollSeq} mode={state.mode} />
+      {/* Persistent resting + 3-phase animated 3D dice */}
+      <AnimatedDice3D dice={displayDice} rollSeq={rollSeq} mode={state.mode} />
 
       <CameraController
         mode={state.mode}
         cameraView={cameraView}
+        isVictory={state.phase === "finished"}
         resetToken={resetToken}
       />
     </>
@@ -1045,11 +1181,11 @@ export function Board3DScene(props: Board3DSceneProps) {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 40, near: 0.1, far: 65, position: [0, 4.35, 4.95] }}
+      camera={{ fov: 40, near: 0.1, far: 75, position: [0, 4.45, 5.15] }}
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.06,
+        toneMappingExposure: 1.08,
       }}
       className="h-full w-full"
     >

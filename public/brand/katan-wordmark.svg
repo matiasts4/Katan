@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 394 108" width="394" height="108" role="img" aria-labelledby="katan-wordmark-title katan-wordmark-desc">
+  <title id="katan-wordmark-title">Katan Vector Wordmark</title>
+  <desc id="katan-wordmark-desc">Pure geometric vector wordmark for Katan with independently grouped letter paths and gold accent crossbars.</desc>
+
+  <defs>
+    <style>
+      .katan-wordmark-root {
+        --katan-wordmark-ink: #FAF2E1;
+        --katan-wordmark-accent: #E59C35;
+      }
+      .token-wordmark-ink { fill: var(--katan-wordmark-ink, #FAF2E1); }
+      .token-wordmark-accent { fill: var(--katan-wordmark-accent, #E59C35); }
+    </style>
+  </defs>
+
+  <g class="katan-wordmark-root">
+    <!-- Pure vector letters with zero external font dependencies -->
+    <g id="layer-wordmark">
+      <g id="letter-K">
+        <path d="M 18 24 L 24.5 18 L 31 24 L 31 88 L 18 88 Z" fill="#FAF2E1" class="token-wordmark-ink" />
+        <path d="M 35 53 L 60 20 L 75 20 L 47 56 L 35 56 Z" fill="#FAF2E1" class="token-wordmark-ink" />
+        <path d="M 41 54 L 51 50.8 L 76 88 L 60 88 Z" fill="#E59C35" class="token-wordmark-accent" />
+      </g>
+
+      <g id="letter-A-1">
+        <path d="M 90 88 L 115 20 L 129 20 L 154 88 L 140 88 L 122 36 L 104 88 Z" fill="#FAF2E1" class="token-wordmark-ink" />
+        <path d="M 110 64 L 134 64 L 137 74 L 107 74 Z" fill="#E59C35" class="token-wordmark-accent" />
+      </g>
+
+      <g id="letter-T">
+        <path d="M 164 20 H 222 V 32 H 199.5 V 88 H 186.5 V 32 H 164 Z" fill="#FAF2E1" class="token-wordmark-ink" />
+      </g>
+
+      <g id="letter-A-2">
+        <path d="M 232 88 L 257 20 L 271 20 L 296 88 L 282 88 L 264 36 L 246 88 Z" fill="#FAF2E1" class="token-wordmark-ink" />
+        <path d="M 252 64 L 276 64 L 279 74 L 249 74 Z" fill="#E59C35" class="token-wordmark-accent" />
+      </g>
+
+      <g id="letter-N">
+        <path d="M 314 20 H 327 L 363 67 V 20 H 376 V 88 H 363 L 327 41 V 88 H 314 Z" fill="#FAF2E1" class="token-wordmark-ink" />
+      </g>
+    </g>
+  </g>
+</svg>

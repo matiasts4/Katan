@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="public/brand/katan-lockup-light.svg" />
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/katan-lockup-dark.svg" />
+    <img src="public/brand/katan-lockup-dark.svg" alt="Katan — Hex Strategy on Solana" width="420" />
+  </picture>
+</p>
+
 # Katan
 
 A hexagonal resource-strategy game on Solana Devnet with trustless SOL match escrow, on-chain trade seals, automatic winner payout, an ElevenLabs voice-negotiating AI rival, and Supabase Realtime multiplayer.
@@ -11,6 +19,7 @@ A hexagonal resource-strategy game on Solana Devnet with trustless SOL match esc
 | [odd/tasks/katan.md](odd/tasks/katan.md) | ODD feature specifications (`S1`–`S8`), layered tasks (`T1`–`T10`), 3-phase execution matrix, and decision log |
 | [docs/architecture-and-playbook.md](docs/architecture-and-playbook.md) | Hexagonal architecture, Anchor smart contract spec (`285B` / `126B` PDAs), coordinate model, voice/realtime contracts, and UI wireframes |
 | [docs/parallel-3-phase-plan.md](docs/parallel-3-phase-plan.md) | 3-phase parallel workflow (`Dev A \|\| Dev B`), disjoint file ownership, frozen TypeScript/API seams, and merge order |
+| [public/brand/README.md](public/brand/README.md) | Modular SVG brand kit, layer map, CSS tokens, and composable React component (`KatanLogo.tsx`) |
 
 ---
 

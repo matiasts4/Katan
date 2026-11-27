@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="katan-mark-title katan-mark-desc">
+  <title id="katan-mark-title">Katan Emblem Mark</title>
+  <desc id="katan-mark-desc">Transparent-background hexagonal Katan emblem with modular outer gold frame, six resource terrain facets, inner walnut shield, architectural K monogram, and Solana triad accent.</desc>
+
+  <defs>
+    <style>
+      .katan-root {
+        --katan-gold-hi: #F4C878;
+        --katan-gold-mid: #E59C35;
+        --katan-gold-lo: #B46910;
+        --katan-gold-rim: #FFF3D1;
+        --katan-shield-hi: #2C1C12;
+        --katan-shield-mid: #1A110B;
+        --katan-shield-lo: #120A06;
+        --katan-mono-hi: #FFF6DF;
+        --katan-mono-mid: #F4C878;
+        --katan-mono-lo: #D99124;
+        --katan-warm-hi: #E59C35;
+        --katan-warm-lo: #C97A16;
+        --katan-wheat: #D49B27;
+        --katan-ocean: #2B84A8;
+        --katan-brick: #B6492D;
+        --katan-wood: #236B42;
+        --katan-sheep: #6CA638;
+        --katan-ore: #697180;
+        --katan-solana-start: #47A9CF;
+        --katan-solana-mid: #7AD4D8;
+        --katan-solana-end: #F4C878;
+      }
+      .token-gold-hi { stop-color: var(--katan-gold-hi, #F4C878); }
+      .token-gold-mid { stop-color: var(--katan-gold-mid, #E59C35); }
+      .token-gold-lo { stop-color: var(--katan-gold-lo, #B46910); }
+      .token-gold-rim { stroke: var(--katan-gold-rim, #FFF3D1); }
+      .token-shield-hi { stop-color: var(--katan-shield-hi, #2C1C12); }
+      .token-shield-mid { stop-color: var(--katan-shield-mid, #1A110B); }
+      .token-shield-lo { stop-color: var(--katan-shield-lo, #120A06); }
+      .token-mono-hi { stop-color: var(--katan-mono-hi, #FFF6DF); }
+      .token-mono-mid { stop-color: var(--katan-mono-mid, #F4C878); }
+      .token-mono-lo { stop-color: var(--katan-mono-lo, #D99124); }
+      .token-warm-hi { stop-color: var(--katan-warm-hi, #E59C35); }
+      .token-warm-lo { stop-color: var(--katan-warm-lo, #C97A16); }
+      .token-wheat { fill: var(--katan-wheat, #D49B27); }
+      .token-ocean { fill: var(--katan-ocean, #2B84A8); }
+      .token-brick { fill: var(--katan-brick, #B6492D); }
+      .token-wood { fill: var(--katan-wood, #236B42); }
+      .token-sheep { fill: var(--katan-sheep, #6CA638); }
+      .token-ore { fill: var(--katan-ore, #697180); }
+      .token-sol-start { stop-color: var(--katan-solana-start, #47A9CF); }
+      .token-sol-mid { stop-color: var(--katan-solana-mid, #7AD4D8); }
+      .token-sol-end { stop-color: var(--katan-solana-end, #F4C878); }
+    </style>
+
+    <linearGradient id="katan-gold-bevel" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F4C878" class="token-gold-hi" />
+      <stop offset="50%" stop-color="#E59C35" class="token-gold-mid" />
+      <stop offset="100%" stop-color="#B46910" class="token-gold-lo" />
+    </linearGradient>
+
+    <radialGradient id="katan-walnut-shield" cx="46%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#2C1C12" class="token-shield-hi" />
+      <stop offset="68%" stop-color="#1A110B" class="token-shield-mid" />
+      <stop offset="100%" stop-color="#120A06" class="token-shield-lo" />
+    </radialGradient>
+
+    <linearGradient id="katan-gold-light" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#FFF6DF" class="token-mono-hi" />
+      <stop offset="48%" stop-color="#F4C878" class="token-mono-mid" />
+      <stop offset="100%" stop-color="#D99124" class="token-mono-lo" />
+    </linearGradient>
+
+    <linearGradient id="katan-gold-warm" x1="20%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#E59C35" class="token-warm-hi" />
+      <stop offset="100%" stop-color="#C97A16" class="token-warm-lo" />
+    </linearGradient>
+
+    <linearGradient id="katan-solana-accent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#47A9CF" class="token-sol-start" />
+      <stop offset="52%" stop-color="#7AD4D8" class="token-sol-mid" />
+      <stop offset="100%" stop-color="#F4C878" class="token-sol-end" />
+    </linearGradient>
+
+    <clipPath id="katan-shield-clip">
+      <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" />
+    </clipPath>
+  </defs>
+
+  <g class="katan-root">
+    <!-- Layer 1: Burnished gold outer hexagon frame & recessed bed -->
+    <g id="layer-outer-frame">
+      <polygon
+        id="outer-hex-bevel"
+        points="128,14 226.73,71 226.73,185 128,242 29.27,185 29.27,71"
+        fill="url(#katan-gold-bevel)"
+        stroke="#FFF3D1"
+        stroke-opacity="0.45"
+        stroke-width="1.5"
+        stroke-linejoin="round"
+        class="token-gold-rim"
+      />
+      <polyline
+        id="outer-hex-specular"
+        points="29.27,185 29.27,71 128,14 226.73,71"
+        fill="none"
+        stroke="#FFF3D1"
+        stroke-opacity="0.72"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        class="token-gold-rim"
+      />
+      <polygon
+        id="outer-hex-recess"
+        points="128,26 216.33,77 216.33,179 128,230 39.67,179 39.67,77"
+        fill="#160E09"
+      />
+    </g>
+
+    <!-- Layer 2: Six disassembled resource terrain facets -->
+    <g id="layer-resource-ring">
+      <g id="facet-wheat">
+        <polygon points="128,28 214.6,78 197.28,88 128,48" fill="#D49B27" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-wheat" />
+        <polyline points="131,31 211,77" fill="none" stroke="#FFF3D1" stroke-opacity="0.28" stroke-width="1.2" />
+      </g>
+      <g id="facet-ocean">
+        <polygon points="214.6,78 214.6,178 197.28,168 197.28,88" fill="#2B84A8" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-ocean" />
+        <polyline points="212,81 212,174" fill="none" stroke="#A6E4FA" stroke-opacity="0.26" stroke-width="1.2" />
+      </g>
+      <g id="facet-brick">
+        <polygon points="214.6,178 128,228 128,208 197.28,168" fill="#B6492D" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-brick" />
+        <polyline points="196,169 129,207.5" fill="none" stroke="#F8C2AE" stroke-opacity="0.18" stroke-width="1" />
+      </g>
+      <g id="facet-wood">
+        <polygon points="128,228 41.4,178 58.72,168 128,208" fill="#236B42" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-wood" />
+        <polyline points="60,169 127,207.5" fill="none" stroke="#9EE0B9" stroke-opacity="0.18" stroke-width="1" />
+      </g>
+      <g id="facet-sheep">
+        <polygon points="41.4,178 41.4,78 58.72,88 58.72,168" fill="#6CA638" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-sheep" />
+        <polyline points="44,82 44,174" fill="none" stroke="#DCF4BF" stroke-opacity="0.24" stroke-width="1.2" />
+      </g>
+      <g id="facet-ore">
+        <polygon points="41.4,78 128,28 128,48 58.72,88" fill="#697180" stroke="#160E09" stroke-width="3" stroke-linejoin="miter" class="token-ore" />
+        <polyline points="45,77 125,31" fill="none" stroke="#E2E8F0" stroke-opacity="0.28" stroke-width="1.2" />
+      </g>
+    </g>
+
+    <!-- Layer 3: Inner gold collar and deep walnut shield -->
+    <g id="layer-inner-shield">
+      <polygon
+        id="inner-shield-collar"
+        points="128,50 195.55,89 195.55,167 128,206 60.45,167 60.45,89"
+        fill="url(#katan-gold-bevel)"
+      />
+      <polygon
+        id="inner-shield-core"
+        points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92"
+        fill="url(#katan-walnut-shield)"
+        stroke="#FFF3D1"
+        stroke-opacity="0.18"
+        stroke-width="1"
+      />
+    </g>
+
+    <!-- Layer 4: Subtle removable tabletop 7-hex lattice -->
+    <g id="layer-hex-grid-hint" clip-path="url(#katan-shield-clip)" fill="none" stroke="#E59C35" stroke-opacity="0.14" stroke-width="1.2" stroke-linejoin="round">
+      <polygon points="146,128 137,143.59 119,143.59 110,128 119,112.41 137,112.41" />
+      <polygon points="146,96.82 137,112.41 119,112.41 110,96.82 119,81.24 137,81.24" />
+      <polygon points="173,112.41 164,128 146,128 137,112.41 146,96.82 164,96.82" />
+      <polygon points="173,143.59 164,159.18 146,159.18 137,143.59 146,128 164,128" />
+      <polygon points="146,159.18 137,174.76 119,174.76 110,159.18 119,143.59 137,143.59" />
+      <polygon points="119,143.59 110,159.18 92,159.18 83,143.59 92,128 110,128" />
+      <polygon points="119,112.41 110,128 92,128 83,112.41 92,96.82 110,96.82" />
+    </g>
+
+    <!-- Layer 5: Sculpted architectural K monogram with pitched settlement roof gable -->
+    <g id="layer-monogram-k">
+      <g id="k-settlement-pillar">
+        <path d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" fill="url(#katan-gold-light)" />
+        <path d="M 99 79 L 109 90 L 109 170 L 99 170 Z" fill="#140D08" fill-opacity="0.12" />
+      </g>
+      <path id="k-upper-arm" d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" fill="url(#katan-gold-light)" />
+      <path id="k-lower-arm" d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" fill="url(#katan-gold-warm)" />
+    </g>
+
+    <!-- Layer 6: Independent Solana triad accent bars -->
+    <g id="layer-solana-triad" fill="url(#katan-solana-accent)">
+      <path id="solana-bar-1" d="M 159 117 L 176 117 L 173 122 L 156 122 Z" />
+      <path id="solana-bar-2" d="M 156 125.5 L 173 125.5 L 176 130.5 L 159 130.5 Z" />
+      <path id="solana-bar-3" d="M 159 134 L 176 134 L 173 139 L 156 139 Z" />
+    </g>
+  </g>
+</svg>

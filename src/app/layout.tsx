@@ -19,6 +19,11 @@ export const metadata: Metadata = {
   title: "Katan — Estrategia Hexagonal 3D en Solana",
   description:
     "Juego de mesa hexagonal en 3D con escrow en Solana Devnet, trueques sellados on-chain y rival IA por voz.",
+  icons: {
+    icon: [{ url: "/brand/katan-mark.svg", type: "image/svg+xml" }],
+    shortcut: "/brand/katan-logo-master.svg",
+    apple: "/brand/katan-logo-master.svg",
+  },
 };
 
 export default function RootLayout({

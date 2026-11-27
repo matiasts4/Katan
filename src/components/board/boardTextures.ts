@@ -8,6 +8,7 @@ const terrainTextureCache = new Map<TerrainType, THREE.CanvasTexture>();
 const numberTextureCache = new Map<number, THREE.CanvasTexture>();
 const portTextureCache = new Map<string, THREE.CanvasTexture>();
 const dieTextureCache = new Map<string, THREE.CanvasTexture>();
+const harvestBadgeCache = new Map<string, THREE.CanvasTexture>();
 let cachedWaterTexture: THREE.CanvasTexture | null = null;
 let cachedWoodTexture: THREE.CanvasTexture | null = null;
 
@@ -63,35 +64,35 @@ export function getTerrainTexture(
 
   if (terrain === "wheat") {
     const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 340);
-    grad.addColorStop(0, "#F6CA4D");
-    grad.addColorStop(0.65, "#D99A22");
-    grad.addColorStop(1, "#A96E12");
+    grad.addColorStop(0, "#F9D058");
+    grad.addColorStop(0.65, "#DE9F24");
+    grad.addColorStop(1, "#AE7214");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
     for (let i = -8; i < 20; i++) {
       ctx.strokeStyle =
-        i % 2 === 0 ? "rgba(255,235,158,0.34)" : "rgba(133,82,12,0.22)";
+        i % 2 === 0 ? "rgba(255,239,170,0.38)" : "rgba(133,82,12,0.24)";
       ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(0, i * 32);
       ctx.bezierCurveTo(170, i * 32 - 24, 340, i * 32 + 24, 512, i * 32);
       ctx.stroke();
     }
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 240; i++) {
       ctx.fillStyle =
-        rand() > 0.5 ? "rgba(255,244,185,0.45)" : "rgba(148,93,14,0.28)";
+        rand() > 0.5 ? "rgba(255,246,195,0.48)" : "rgba(148,93,14,0.3)";
       ctx.fillRect(rand() * 512, rand() * 512, 3, 11);
     }
   } else if (terrain === "wood") {
     const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 340);
-    grad.addColorStop(0, "#377B3E");
-    grad.addColorStop(0.7, "#245A2D");
-    grad.addColorStop(1, "#173D1E");
+    grad.addColorStop(0, "#388140");
+    grad.addColorStop(0.7, "#245C2E");
+    grad.addColorStop(1, "#163F1E");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
-    ctx.strokeStyle = "#489AC0";
+    ctx.strokeStyle = "#48A5CA";
     ctx.lineWidth = 18;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -99,34 +100,34 @@ export function getTerrainTexture(
     ctx.bezierCurveTo(190, 340, 310, 210, 430, 30);
     ctx.stroke();
 
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < 105; i++) {
       const x = rand() * 480 + 16;
       const y = rand() * 480 + 16;
       const r = 12 + rand() * 20;
       ctx.fillStyle =
-        rand() > 0.45 ? "rgba(74,146,72,0.55)" : "rgba(21,62,28,0.5)";
+        rand() > 0.45 ? "rgba(78,154,75,0.58)" : "rgba(20,62,27,0.52)";
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (terrain === "sheep") {
     const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 340);
-    grad.addColorStop(0, "#9BD45B");
-    grad.addColorStop(0.7, "#76B13E");
-    grad.addColorStop(1, "#4F8327");
+    grad.addColorStop(0, "#9FD95E");
+    grad.addColorStop(0.7, "#78B53E");
+    grad.addColorStop(1, "#508628");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
-    ctx.strokeStyle = "rgba(222,196,138,0.45)";
+    ctx.strokeStyle = "rgba(226,200,142,0.48)";
     ctx.lineWidth = 16;
     ctx.beginPath();
     ctx.moveTo(40, 120);
     ctx.quadraticCurveTo(260, 250, 470, 390);
     ctx.stroke();
 
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 170; i++) {
       ctx.fillStyle =
-        rand() > 0.5 ? "rgba(182,231,116,0.38)" : "rgba(63,115,30,0.28)";
+        rand() > 0.5 ? "rgba(186,236,120,0.4)" : "rgba(63,115,30,0.3)";
       ctx.beginPath();
       ctx.ellipse(
         rand() * 512,
@@ -141,16 +142,16 @@ export function getTerrainTexture(
     }
   } else if (terrain === "brick") {
     const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 340);
-    grad.addColorStop(0, "#CF6340");
-    grad.addColorStop(0.65, "#A84528");
-    grad.addColorStop(1, "#7B2C16");
+    grad.addColorStop(0, "#D66844");
+    grad.addColorStop(0.65, "#AD4728");
+    grad.addColorStop(1, "#7F2E18");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
     for (let i = 0; i < 14; i++) {
       const y = 36 + i * 34;
       ctx.strokeStyle =
-        i % 2 === 0 ? "rgba(241,158,116,0.3)" : "rgba(89,27,12,0.34)";
+        i % 2 === 0 ? "rgba(244,166,124,0.34)" : "rgba(89,27,12,0.34)";
       ctx.lineWidth = 10;
       ctx.beginPath();
       ctx.moveTo(20, y);
@@ -159,18 +160,18 @@ export function getTerrainTexture(
     }
   } else if (terrain === "ore") {
     const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 340);
-    grad.addColorStop(0, "#8B93A3");
-    grad.addColorStop(0.6, "#606775");
-    grad.addColorStop(1, "#3D424D");
+    grad.addColorStop(0, "#949CAD");
+    grad.addColorStop(0.6, "#666E7E");
+    grad.addColorStop(1, "#414754");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 46; i++) {
       const x = rand() * 440 + 36;
       const y = rand() * 440 + 36;
       const s = 18 + rand() * 28;
       ctx.fillStyle =
-        rand() > 0.65 ? "rgba(226,234,244,0.38)" : "rgba(42,46,54,0.45)";
+        rand() > 0.62 ? "rgba(232,240,250,0.42)" : "rgba(40,44,52,0.46)";
       ctx.beginPath();
       ctx.moveTo(x, y - s);
       ctx.lineTo(x + s * 0.85, y + s * 0.7);
@@ -180,15 +181,15 @@ export function getTerrainTexture(
     }
   } else {
     const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 340);
-    grad.addColorStop(0, "#E9CD95");
-    grad.addColorStop(0.7, "#CFA96B");
-    grad.addColorStop(1, "#A88147");
+    grad.addColorStop(0, "#ECD29D");
+    grad.addColorStop(0.7, "#D4AF72");
+    grad.addColorStop(1, "#AD864B");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
     for (let i = 0; i < 12; i++) {
       const y = i * 44;
-      ctx.strokeStyle = "rgba(138,101,50,0.22)";
+      ctx.strokeStyle = "rgba(138,101,50,0.24)";
       ctx.lineWidth = 10;
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -218,13 +219,13 @@ export function getNumberTokenTexture(num: number): THREE.CanvasTexture | null {
   const pips = 6 - Math.abs(7 - num);
 
   const grad = ctx.createRadialGradient(112, 98, 20, 128, 128, 128);
-  grad.addColorStop(0, "#FFF8E7");
-  grad.addColorStop(0.75, "#F3DFB7");
-  grad.addColorStop(1, "#DEC089");
+  grad.addColorStop(0, "#FFF9EB");
+  grad.addColorStop(0.75, "#F5E3BE");
+  grad.addColorStop(1, "#DFC28C");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = isHot ? "rgba(182,42,40,0.45)" : "rgba(116,84,48,0.35)";
+  ctx.strokeStyle = isHot ? "rgba(182,42,40,0.48)" : "rgba(116,84,48,0.36)";
   ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(128, 128, 114, 0, Math.PI * 2);
@@ -342,7 +343,7 @@ export function getDieFaceTexture(
 }
 
 /**
- * Generates painted coastal azure water texture matching classic tabletop island borders.
+ * Generates vibrant coastal turquoise-to-teal water texture with soft wave ripples.
  */
 export function getWaterTexture(): THREE.CanvasTexture | null {
   if (cachedWaterTexture) return cachedWaterTexture;
@@ -351,24 +352,24 @@ export function getWaterTexture(): THREE.CanvasTexture | null {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  const grad = ctx.createLinearGradient(0, 0, 512, 512);
-  grad.addColorStop(0, "#24769C");
-  grad.addColorStop(0.5, "#338FB8");
-  grad.addColorStop(1, "#1D6082");
+  const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 360);
+  grad.addColorStop(0, "#46B7D4");
+  grad.addColorStop(0.55, "#288FB3");
+  grad.addColorStop(1, "#166180");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
   const rand = seededRand(90210);
-  for (let i = 0; i < 48; i++) {
-    const x = rand() * 480;
+  for (let i = 0; i < 64; i++) {
+    const x = rand() * 470;
     const y = rand() * 512;
-    const w = 26 + rand() * 50;
+    const w = 28 + rand() * 56;
     ctx.strokeStyle =
-      rand() > 0.4 ? "rgba(176,227,247,0.24)" : "rgba(16,66,92,0.22)";
+      rand() > 0.4 ? "rgba(218,247,255,0.28)" : "rgba(12,68,94,0.22)";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + w / 2, y - 6, x + w, y);
+    ctx.quadraticCurveTo(x + w / 2, y - 7, x + w, y);
     ctx.stroke();
   }
 
@@ -377,7 +378,7 @@ export function getWaterTexture(): THREE.CanvasTexture | null {
 }
 
 /**
- * Generates warm walnut tabletop wood-grain texture under the ocean frame.
+ * Generates warmly lit walnut tabletop plank texture filling the edge-to-edge table surface.
  */
 export function getWoodTableTexture(): THREE.CanvasTexture | null {
   if (cachedWoodTexture) return cachedWoodTexture;
@@ -386,21 +387,25 @@ export function getWoodTableTexture(): THREE.CanvasTexture | null {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  ctx.fillStyle = "#3E2617";
+  const grad = ctx.createLinearGradient(0, 0, 512, 512);
+  grad.addColorStop(0, "#6E4326");
+  grad.addColorStop(0.5, "#59351C");
+  grad.addColorStop(1, "#442613");
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
   const rand = seededRand(4242);
   for (let y = 0; y < 512; y += 64) {
     ctx.fillStyle =
-      y % 128 === 0 ? "rgba(255,212,163,0.04)" : "rgba(12,6,2,0.12)";
+      y % 128 === 0 ? "rgba(255,214,160,0.06)" : "rgba(24,11,4,0.12)";
     ctx.fillRect(0, y, 512, 64);
-    ctx.fillStyle = "rgba(12,6,2,0.35)";
-    ctx.fillRect(0, y, 512, 2);
+    ctx.fillStyle = "rgba(18,8,3,0.45)";
+    ctx.fillRect(0, y, 512, 2.5);
   }
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 190; i++) {
     const y = rand() * 512;
     ctx.strokeStyle =
-      rand() > 0.5 ? "rgba(110,70,40,0.22)" : "rgba(22,12,6,0.22)";
+      rand() > 0.5 ? "rgba(155,101,60,0.26)" : "rgba(32,16,6,0.24)";
     ctx.lineWidth = 1 + rand() * 2.5;
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -415,7 +420,7 @@ export function getWoodTableTexture(): THREE.CanvasTexture | null {
     ctx.stroke();
   }
 
-  cachedWoodTexture = finalizeTexture(canvas, 2);
+  cachedWoodTexture = finalizeTexture(canvas, 4);
   return cachedWoodTexture;
 }
 
@@ -428,46 +433,105 @@ const PORT_META: Record<Resource, { short: string; badge: string }> = {
 };
 
 /**
- * Generates crisp cream parchment plaque textures for coastal 3:1 and 2:1 ports.
+ * Generates circular parchment-and-gold harbor medallions for coastal ports.
  */
 export function getPortSignTexture(
   resource: PortResource,
   ratio: 2 | 3
 ): THREE.CanvasTexture | null {
-  const key = `${resource}:${ratio}`;
+  const key = `circle:${resource}:${ratio}`;
   const existing = portTextureCache.get(key);
   if (existing) return existing;
 
-  const canvas = makeCanvas(256, 144);
+  const canvas = makeCanvas(256, 256);
   if (!canvas) return null;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  ctx.fillStyle = "#F8ECD0";
-  ctx.fillRect(0, 0, 256, 144);
+  ctx.clearRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = "#7D5631";
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 246, 134);
+  // Outer shadow + gold rim
+  ctx.fillStyle = "#4A2E17";
+  ctx.beginPath();
+  ctx.arc(128, 128, 120, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#E0AC48";
+  ctx.beginPath();
+  ctx.arc(128, 128, 112, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Parchment inner disc
+  const grad = ctx.createRadialGradient(114, 102, 16, 128, 128, 104);
+  grad.addColorStop(0, "#FFFDF5");
+  grad.addColorStop(1, "#EFE0BC");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(128, 128, 100, 0, Math.PI * 2);
+  ctx.fill();
 
   const subtitle =
     resource === "any" ? "CUALQUIER" : PORT_META[resource].short;
   const accent =
     resource === "any" ? "#1E5B85" : PORT_META[resource].badge;
 
+  // Resource pill band
   ctx.fillStyle = accent;
-  ctx.fillRect(16, 16, 224, 24);
+  ctx.beginPath();
+  ctx.roundRect(44, 62, 168, 34, 17);
+  ctx.fill();
+
   ctx.fillStyle = "#FFF8E9";
-  ctx.font = "700 18px sans-serif";
+  ctx.font = "800 20px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(subtitle, 128, 29);
+  ctx.fillText(subtitle, 128, 80);
 
+  // Ratio numeral
   ctx.fillStyle = "#23150D";
-  ctx.font = "800 56px Georgia, serif";
-  ctx.fillText(`${ratio}:1`, 128, 92);
+  ctx.font = "800 72px Georgia, serif";
+  ctx.fillText(`${ratio}:1`, 128, 152);
 
   const tex = finalizeTexture(canvas);
   portTextureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Generates circular floating `×1` / `×2` harvest badges colored by earning player.
+ */
+export function getHarvestBadgeTexture(
+  amount: number,
+  color: string
+): THREE.CanvasTexture | null {
+  const key = `${amount}:${color}`;
+  const existing = harvestBadgeCache.get(key);
+  if (existing) return existing;
+
+  const canvas = makeCanvas(128, 128);
+  if (!canvas) return null;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 128, 128);
+
+  ctx.fillStyle = "#FFF8EA";
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(64, 64, 49, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "900 50px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`×${amount}`, 64, 66);
+
+  const tex = finalizeTexture(canvas);
+  harvestBadgeCache.set(key, tex);
   return tex;
 }

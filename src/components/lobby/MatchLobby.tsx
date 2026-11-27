@@ -11,6 +11,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { KatanMark } from "@/components/brand/KatanLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -145,19 +146,26 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
       <Card className="mb-6 border-2 border-[#D2B68A] bg-gradient-to-br from-[#FFF8EA] via-[#FAF2E1] to-[#F0DEC0]">
         <CardHeader className="pb-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="max-w-2xl">
-              <Badge variant="gold" className="mb-2.5">
-                <Sparkles className="h-3.5 w-3.5" />
-                Solana Devnet · Escrow &amp; Trueques On-Chain
-              </Badge>
-              <CardTitle className="font-display text-3xl font-extrabold tracking-tight text-[#23150D]">
-                Katan Estratégico en 3D
-              </CardTitle>
-              <CardDescription className="mt-1.5 text-sm leading-relaxed text-[#5D432E]">
-                Coloniza la isla sobre un tablero de madera en 3D con dados
-                físicos animados, cartas de desarrollo, puertos marítimos y
-                liquidación automática en Solana.
-              </CardDescription>
+            <div className="flex max-w-2xl items-start gap-4">
+              <KatanMark
+                className="h-16 w-16 shrink-0 drop-shadow-md sm:h-20 sm:w-20"
+                showBackdrop
+                title="Katan"
+              />
+              <div>
+                <Badge variant="gold" className="mb-2.5">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Solana Devnet · Escrow &amp; Trueques On-Chain
+                </Badge>
+                <CardTitle className="font-display text-3xl font-extrabold tracking-tight text-[#23150D]">
+                  Katan Estratégico en 3D
+                </CardTitle>
+                <CardDescription className="mt-1.5 text-sm leading-relaxed text-[#5D432E]">
+                  Coloniza la isla sobre un tablero de madera en 3D con dados
+                  físicos animados, cartas de desarrollo, puertos marítimos y
+                  liquidación automática en Solana.
+                </CardDescription>
+              </div>
             </div>
 
             <div className="rounded-xl border border-[#D4BC96] bg-[#EFE0C4] px-4 py-3 text-right">

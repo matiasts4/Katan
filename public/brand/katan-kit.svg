@@ -1,0 +1,291 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" role="img" aria-labelledby="katan-kit-title katan-kit-desc">
+  <title id="katan-kit-title">Katan Modular Brand Disassembly Sheet</title>
+  <desc id="katan-kit-desc">Complete studio disassembly sheet presenting the Katan master emblem, horizontal lockup, monochrome stamp, individual extractable SVG modules, and brand palette swatches.</desc>
+
+  <defs>
+    <radialGradient id="kit-sheet-bg" cx="50%" cy="15%" r="85%">
+      <stop offset="0%" stop-color="#271910" />
+      <stop offset="65%" stop-color="#180F09" />
+      <stop offset="100%" stop-color="#120B07" />
+    </radialGradient>
+
+    <radialGradient id="kit-backdrop-grad" cx="50%" cy="22%" r="78%">
+      <stop offset="0%" stop-color="#362417" />
+      <stop offset="60%" stop-color="#1E140E" />
+      <stop offset="100%" stop-color="#140D08" />
+    </radialGradient>
+
+    <linearGradient id="kit-gold-bevel" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F4C878" />
+      <stop offset="50%" stop-color="#E59C35" />
+      <stop offset="100%" stop-color="#B46910" />
+    </linearGradient>
+
+    <radialGradient id="kit-walnut-shield" cx="46%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#2C1C12" />
+      <stop offset="68%" stop-color="#1A110B" />
+      <stop offset="100%" stop-color="#120A06" />
+    </radialGradient>
+
+    <linearGradient id="kit-gold-light" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#FFF6DF" />
+      <stop offset="48%" stop-color="#F4C878" />
+      <stop offset="100%" stop-color="#D99124" />
+    </linearGradient>
+
+    <linearGradient id="kit-gold-warm" x1="20%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#E59C35" />
+      <stop offset="100%" stop-color="#C97A16" />
+    </linearGradient>
+
+    <linearGradient id="kit-solana-accent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#47A9CF" />
+      <stop offset="52%" stop-color="#7AD4D8" />
+      <stop offset="100%" stop-color="#F4C878" />
+    </linearGradient>
+
+    <clipPath id="kit-shield-clip-1">
+      <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" />
+    </clipPath>
+
+    <clipPath id="kit-shield-clip-2">
+      <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" />
+    </clipPath>
+  </defs>
+
+  <!-- Sheet canvas -->
+  <g id="kit-canvas">
+    <rect x="0" y="0" width="1200" height="760" fill="url(#kit-sheet-bg)" />
+
+    <!-- Header bar -->
+    <g id="kit-header">
+      <text x="40" y="48" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="16" font-weight="700" letter-spacing="3.5">KATAN — MODULAR VECTOR BRAND KIT</text>
+      <text x="1160" y="48" text-anchor="end" fill="#D8C3A0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="1.6">DISASSEMBLABLE LAYERS · ZERO FONT DEPS</text>
+      <line x1="40" y1="64" x2="1160" y2="64" stroke="#543824" stroke-width="1" />
+    </g>
+
+    <!-- Showcase Row -->
+    <g id="kit-showcase-row">
+      <!-- Card 1: Master Emblem -->
+      <rect x="40" y="88" width="280" height="252" rx="16" fill="#22150D" stroke="#4A311F" stroke-width="1.5" />
+      <text x="58" y="114" fill="#D8C3A0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.8">01 · MASTER EMBLEM</text>
+      <g id="showcase-master-emblem" transform="translate(92.96, 138.96) scale(0.68)">
+        <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#kit-backdrop-grad)" stroke="#543824" stroke-width="2" />
+        <polygon points="128,14 226.73,71 226.73,185 128,242 29.27,185 29.27,71" fill="url(#kit-gold-bevel)" stroke="#FFF3D1" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round" />
+        <polygon points="128,26 216.33,77 216.33,179 128,230 39.67,179 39.67,77" fill="#160E09" />
+        <polygon points="128,28 214.6,78 197.28,88 128,48" fill="#D49B27" stroke="#160E09" stroke-width="3" />
+        <polygon points="214.6,78 214.6,178 197.28,168 197.28,88" fill="#2B84A8" stroke="#160E09" stroke-width="3" />
+        <polygon points="214.6,178 128,228 128,208 197.28,168" fill="#B6492D" stroke="#160E09" stroke-width="3" />
+        <polygon points="128,228 41.4,178 58.72,168 128,208" fill="#236B42" stroke="#160E09" stroke-width="3" />
+        <polygon points="41.4,178 41.4,78 58.72,88 58.72,168" fill="#6CA638" stroke="#160E09" stroke-width="3" />
+        <polygon points="41.4,78 128,28 128,48 58.72,88" fill="#697180" stroke="#160E09" stroke-width="3" />
+        <polygon points="128,50 195.55,89 195.55,167 128,206 60.45,167 60.45,89" fill="url(#kit-gold-bevel)" />
+        <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" fill="url(#kit-walnut-shield)" stroke="#FFF3D1" stroke-opacity="0.18" stroke-width="1" />
+        <g clip-path="url(#kit-shield-clip-1)" fill="none" stroke="#E59C35" stroke-opacity="0.14" stroke-width="1.2">
+          <polygon points="146,128 137,143.59 119,143.59 110,128 119,112.41 137,112.41" />
+          <polygon points="146,96.82 137,112.41 119,112.41 110,96.82 119,81.24 137,81.24" />
+          <polygon points="173,112.41 164,128 146,128 137,112.41 146,96.82 164,96.82" />
+          <polygon points="173,143.59 164,159.18 146,159.18 137,143.59 146,128 164,128" />
+          <polygon points="146,159.18 137,174.76 119,174.76 110,159.18 119,143.59 137,143.59" />
+          <polygon points="119,143.59 110,159.18 92,159.18 83,143.59 92,128 110,128" />
+          <polygon points="119,112.41 110,128 92,128 83,112.41 92,96.82 110,96.82" />
+        </g>
+        <path d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" fill="url(#kit-gold-light)" />
+        <path d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" fill="url(#kit-gold-light)" />
+        <path d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" fill="url(#kit-gold-warm)" />
+        <g fill="url(#kit-solana-accent)">
+          <path d="M 159 117 L 176 117 L 173 122 L 156 122 Z" />
+          <path d="M 156 125.5 L 173 125.5 L 176 130.5 L 159 130.5 Z" />
+          <path d="M 159 134 L 176 134 L 173 139 L 156 139 Z" />
+        </g>
+      </g>
+
+      <!-- Card 2: Horizontal Lockup -->
+      <rect x="340" y="88" width="520" height="252" rx="16" fill="#22150D" stroke="#4A311F" stroke-width="1.5" />
+      <text x="358" y="114" fill="#D8C3A0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.8">02 · HORIZONTAL LOCKUP</text>
+      <g id="showcase-lockup-dark" transform="translate(364.4, 157.8) scale(0.62)">
+        <g transform="translate(18, 10.16) scale(0.78)">
+          <polygon points="128,14 226.73,71 226.73,185 128,242 29.27,185 29.27,71" fill="url(#kit-gold-bevel)" stroke="#FFF3D1" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round" />
+          <polygon points="128,26 216.33,77 216.33,179 128,230 39.67,179 39.67,77" fill="#160E09" />
+          <polygon points="128,28 214.6,78 197.28,88 128,48" fill="#D49B27" stroke="#160E09" stroke-width="3" />
+          <polygon points="214.6,78 214.6,178 197.28,168 197.28,88" fill="#2B84A8" stroke="#160E09" stroke-width="3" />
+          <polygon points="214.6,178 128,228 128,208 197.28,168" fill="#B6492D" stroke="#160E09" stroke-width="3" />
+          <polygon points="128,228 41.4,178 58.72,168 128,208" fill="#236B42" stroke="#160E09" stroke-width="3" />
+          <polygon points="41.4,178 41.4,78 58.72,88 58.72,168" fill="#6CA638" stroke="#160E09" stroke-width="3" />
+          <polygon points="41.4,78 128,28 128,48 58.72,88" fill="#697180" stroke="#160E09" stroke-width="3" />
+          <polygon points="128,50 195.55,89 195.55,167 128,206 60.45,167 60.45,89" fill="url(#kit-gold-bevel)" />
+          <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" fill="url(#kit-walnut-shield)" />
+          <g clip-path="url(#kit-shield-clip-2)" fill="none" stroke="#E59C35" stroke-opacity="0.14" stroke-width="1.2">
+            <polygon points="146,128 137,143.59 119,143.59 110,128 119,112.41 137,112.41" />
+          </g>
+          <path d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" fill="url(#kit-gold-light)" />
+          <path d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" fill="url(#kit-gold-light)" />
+          <path d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" fill="url(#kit-gold-warm)" />
+          <g fill="url(#kit-solana-accent)">
+            <path d="M 159 117 L 176 117 L 173 122 L 156 122 Z" />
+            <path d="M 156 125.5 L 173 125.5 L 176 130.5 L 159 130.5 Z" />
+            <path d="M 159 134 L 176 134 L 173 139 L 156 139 Z" />
+          </g>
+        </g>
+        <g transform="translate(232, 24) scale(1.25)">
+          <path d="M 18 24 L 24.5 18 L 31 24 L 31 88 L 18 88 Z" fill="#FAF2E1" />
+          <path d="M 35 53 L 60 20 L 75 20 L 47 56 L 35 56 Z" fill="#FAF2E1" />
+          <path d="M 41 54 L 51 50.8 L 76 88 L 60 88 Z" fill="#E59C35" />
+          <path d="M 90 88 L 115 20 L 129 20 L 154 88 L 140 88 L 122 36 L 104 88 Z" fill="#FAF2E1" />
+          <path d="M 110 64 L 134 64 L 137 74 L 107 74 Z" fill="#E59C35" />
+          <path d="M 164 20 H 222 V 32 H 199.5 V 88 H 186.5 V 32 H 164 Z" fill="#FAF2E1" />
+          <path d="M 232 88 L 257 20 L 271 20 L 296 88 L 282 88 L 264 36 L 246 88 Z" fill="#FAF2E1" />
+          <path d="M 252 64 L 276 64 L 279 74 L 249 74 Z" fill="#E59C35" />
+          <path d="M 314 20 H 327 L 363 67 V 20 H 376 V 88 H 363 L 327 41 V 88 H 314 Z" fill="#FAF2E1" />
+        </g>
+        <line x1="255" y1="150" x2="702" y2="150" stroke="#E59C35" stroke-opacity="0.38" stroke-width="1.5" />
+        <polygon points="262,168 266.33,170.5 266.33,175.5 262,178 257.67,175.5 257.67,170.5" fill="#E59C35" />
+        <text x="278" y="177.5" fill="#D8C3A0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="4.4">HEX STRATEGY · SOLANA</text>
+        <g fill="url(#kit-solana-accent)" transform="translate(658, 165)">
+          <path d="M 3 0 L 18 0 L 15.5 4 L 0.5 4 Z" />
+          <path d="M 0.5 6 L 15.5 6 L 18 10 L 3 10 Z" />
+          <path d="M 3 12 L 18 12 L 15.5 16 L 0.5 16 Z" />
+        </g>
+      </g>
+
+      <!-- Card 3: Monochrome Stamp -->
+      <rect x="880" y="88" width="280" height="252" rx="16" fill="#22150D" stroke="#4A311F" stroke-width="1.5" />
+      <text x="898" y="114" fill="#D8C3A0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="1.8">03 · MONOCHROME STAMP</text>
+      <g id="showcase-mono-mark" transform="translate(932.96, 138.96) scale(0.68)" fill="#FAF2E1">
+        <path fill-rule="evenodd" d="M 128 14 L 226.73 71 L 226.73 185 L 128 242 L 29.27 185 L 29.27 71 Z M 128 30 L 43.13 79 L 43.13 177 L 128 226 L 212.87 177 L 212.87 79 Z" />
+        <path fill-rule="evenodd" fill-opacity="0.72" d="M 128 44 L 200.75 86 L 200.75 170 L 128 212 L 55.25 170 L 55.25 86 Z M 128 49 L 59.58 88.5 L 59.58 167.5 L 128 207 L 196.42 167.5 L 196.42 88.5 Z" />
+        <path d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" />
+        <path d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" />
+        <path d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" />
+        <path d="M 159 117 L 176 117 L 173 122 L 156 122 Z" />
+        <path d="M 156 125.5 L 173 125.5 L 176 130.5 L 159 130.5 Z" />
+        <path d="M 159 134 L 176 134 L 173 139 L 156 139 Z" />
+      </g>
+    </g>
+
+    <!-- Disassembled Modular Parts Row -->
+    <g id="kit-modular-parts-row">
+      <text x="40" y="372" fill="#E59C35" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="2.2">MODULAR EXTRACTABLE PARTS</text>
+
+      <!-- Part 1: Outer Frame -->
+      <rect x="40" y="388" width="174" height="222" rx="14" fill="#20140C" stroke="#3E291A" stroke-width="1" />
+      <g id="part-outer-frame" transform="translate(65.56, 411.56) scale(0.48)">
+        <polygon points="128,14 226.73,71 226.73,185 128,242 29.27,185 29.27,71" fill="url(#kit-gold-bevel)" stroke="#FFF3D1" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round" />
+        <polygon points="128,26 216.33,77 216.33,179 128,230 39.67,179 39.67,77" fill="#160E09" />
+      </g>
+      <text x="127" y="582" text-anchor="middle" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600">#layer-outer-frame</text>
+
+      <!-- Part 2: Resource Ring -->
+      <rect x="226" y="388" width="174" height="222" rx="14" fill="#20140C" stroke="#3E291A" stroke-width="1" />
+      <g id="part-resource-ring" transform="translate(251.56, 411.56) scale(0.48)">
+        <polygon points="128,28 214.6,78 197.28,88 128,48" fill="#D49B27" stroke="#160E09" stroke-width="3" />
+        <polygon points="214.6,78 214.6,178 197.28,168 197.28,88" fill="#2B84A8" stroke="#160E09" stroke-width="3" />
+        <polygon points="214.6,178 128,228 128,208 197.28,168" fill="#B6492D" stroke="#160E09" stroke-width="3" />
+        <polygon points="128,228 41.4,178 58.72,168 128,208" fill="#236B42" stroke="#160E09" stroke-width="3" />
+        <polygon points="41.4,178 41.4,78 58.72,88 58.72,168" fill="#6CA638" stroke="#160E09" stroke-width="3" />
+        <polygon points="41.4,78 128,28 128,48 58.72,88" fill="#697180" stroke="#160E09" stroke-width="3" />
+      </g>
+      <text x="313" y="582" text-anchor="middle" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600">#layer-resource-ring</text>
+
+      <!-- Part 3: Inner Shield -->
+      <rect x="412" y="388" width="174" height="222" rx="14" fill="#20140C" stroke="#3E291A" stroke-width="1" />
+      <g id="part-inner-shield" transform="translate(437.56, 411.56) scale(0.48)">
+        <polygon points="128,50 195.55,89 195.55,167 128,206 60.45,167 60.45,89" fill="url(#kit-gold-bevel)" />
+        <polygon points="128,56 190.35,92 190.35,164 128,200 65.65,164 65.65,92" fill="url(#kit-walnut-shield)" stroke="#FFF3D1" stroke-opacity="0.18" stroke-width="1" />
+      </g>
+      <text x="499" y="582" text-anchor="middle" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600">#layer-inner-shield</text>
+
+      <!-- Part 4: Monogram K -->
+      <rect x="598" y="388" width="174" height="222" rx="14" fill="#20140C" stroke="#3E291A" stroke-width="1" />
+      <g id="part-monogram-k" transform="translate(612.48, 403.28) scale(0.56)">
+        <path d="M 89 90 L 99 79 L 109 90 L 109 170 L 89 170 Z" fill="url(#kit-gold-light)" />
+        <path d="M 114 124 L 146 86 L 168 86 L 136 124 L 130 131 L 114 131 Z" fill="url(#kit-gold-light)" />
+        <path d="M 122.2 131 L 138 121.6 L 170 170 L 148 170 Z" fill="url(#kit-gold-warm)" />
+      </g>
+      <text x="685" y="582" text-anchor="middle" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600">#layer-monogram-k</text>
+
+      <!-- Part 5: Solana Triad -->
+      <rect x="784" y="388" width="174" height="222" rx="14" fill="#20140C" stroke="#3E291A" stroke-width="1" />
+      <g id="part-solana-triad" transform="translate(849, 448.8) scale(2.2)" fill="url(#kit-solana-accent)">
+        <path d="M 3 0 L 20 0 L 17 5 L 0 5 Z" />
+        <path d="M 0 8.5 L 17 8.5 L 20 13.5 L 3 13.5 Z" />
+        <path d="M 3 17 L 20 17 L 17 22 L 0 22 Z" />
+      </g>
+      <text x="871" y="582" text-anchor="middle" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600">#layer-solana-triad</text>
+
+      <!-- Part 6: Wordmark -->
+      <rect x="970" y="388" width="190" height="222" rx="14" fill="#20140C" stroke="#3E291A" stroke-width="1" />
+      <g id="part-wordmark" transform="translate(982.26, 450.74) scale(0.42)">
+        <path d="M 18 24 L 24.5 18 L 31 24 L 31 88 L 18 88 Z" fill="#FAF2E1" />
+        <path d="M 35 53 L 60 20 L 75 20 L 47 56 L 35 56 Z" fill="#FAF2E1" />
+        <path d="M 41 54 L 51 50.8 L 76 88 L 60 88 Z" fill="#E59C35" />
+        <path d="M 90 88 L 115 20 L 129 20 L 154 88 L 140 88 L 122 36 L 104 88 Z" fill="#FAF2E1" />
+        <path d="M 110 64 L 134 64 L 137 74 L 107 74 Z" fill="#E59C35" />
+        <path d="M 164 20 H 222 V 32 H 199.5 V 88 H 186.5 V 32 H 164 Z" fill="#FAF2E1" />
+        <path d="M 232 88 L 257 20 L 271 20 L 296 88 L 282 88 L 264 36 L 246 88 Z" fill="#FAF2E1" />
+        <path d="M 252 64 L 276 64 L 279 74 L 249 74 Z" fill="#E59C35" />
+        <path d="M 314 20 H 327 L 363 67 V 20 H 376 V 88 H 363 L 327 41 V 88 H 314 Z" fill="#FAF2E1" />
+      </g>
+      <text x="1065" y="582" text-anchor="middle" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600">#layer-wordmark</text>
+    </g>
+
+    <!-- Palette Swatches Row -->
+    <g id="kit-palette-swatches">
+      <text x="40" y="642" fill="#E59C35" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700" letter-spacing="2.2">TERRAIN &amp; BRAND PALETTE TOKENS</text>
+
+      <g transform="translate(40, 656)">
+        <rect width="114" height="62" rx="10" fill="#1E140E" stroke="#543824" stroke-width="1.5" />
+        <text x="12" y="34" fill="#FAF2E1" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">WALNUT</text>
+        <text x="12" y="50" fill="#D8C3A0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#1E140E</text>
+      </g>
+
+      <g transform="translate(166, 656)">
+        <rect width="114" height="62" rx="10" fill="#E59C35" />
+        <text x="12" y="34" fill="#1E120A" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">GOLD</text>
+        <text x="12" y="50" fill="#362417" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#E59C35</text>
+      </g>
+
+      <g transform="translate(292, 656)">
+        <rect width="114" height="62" rx="10" fill="#FAF2E1" />
+        <text x="12" y="34" fill="#23150D" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">PARCHMENT</text>
+        <text x="12" y="50" fill="#5D432E" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#FAF2E1</text>
+      </g>
+
+      <g transform="translate(418, 656)">
+        <rect width="114" height="62" rx="10" fill="#697180" />
+        <text x="12" y="34" fill="#FFFBF2" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">ORE</text>
+        <text x="12" y="50" fill="#E2E8F0" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#697180</text>
+      </g>
+
+      <g transform="translate(544, 656)">
+        <rect width="114" height="62" rx="10" fill="#D49B27" />
+        <text x="12" y="34" fill="#1E120A" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">WHEAT</text>
+        <text x="12" y="50" fill="#362417" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#D49B27</text>
+      </g>
+
+      <g transform="translate(670, 656)">
+        <rect width="114" height="62" rx="10" fill="#2B84A8" />
+        <text x="12" y="34" fill="#FFFBF2" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">OCEAN</text>
+        <text x="12" y="50" fill="#D2EFFA" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#2B84A8</text>
+      </g>
+
+      <g transform="translate(796, 656)">
+        <rect width="114" height="62" rx="10" fill="#B6492D" />
+        <text x="12" y="34" fill="#FFFBF2" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">BRICK</text>
+        <text x="12" y="50" fill="#FDE0D6" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#B6492D</text>
+      </g>
+
+      <g transform="translate(922, 656)">
+        <rect width="114" height="62" rx="10" fill="#236B42" />
+        <text x="12" y="34" fill="#FFFBF2" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">WOOD</text>
+        <text x="12" y="50" fill="#CBEFDB" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#236B42</text>
+      </g>
+
+      <g transform="translate(1048, 656)">
+        <rect width="112" height="62" rx="10" fill="#6CA638" />
+        <text x="12" y="34" fill="#182B0A" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="700">SHEEP</text>
+        <text x="12" y="50" fill="#233E0E" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10">#6CA638</text>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -100,3 +100,11 @@ Full Git branching, `.gitignore` hygiene, frozen seam contracts, and merge order
 - **L7 (2026-11-27 — Verbatim Expandable View, Realistic On-Board Dice Pickup/Throw, & Animated Cards Directive)**:
   > otra cosa debe poder expandirse la vista, tambien se debe mejorar el tamaño de los dados, es muy exagerado, deben mejorar la animacion y caer en el tablero, quizas cuando se le de en tirar dados denuevo haga otra animacion donde se recogen quedan en el aire y se tiran neuvametne, las cartas deben animarse realmente
   - Added `Expandir`/`Contraer` panoramic board toggle (`Escape` to exit + quick-action bar), resized dice (`0.24`/`0.27`) landing directly on board hexes with 3-phase pickup → mid-air shake → 3-bounce throw (`raycast={() => null}`), and animated fanned/stacked resource & dev cards (`+N`/`-N` floating deltas, hover lift, 3D deal flip).
+
+- **L8 (2026-11-27 — Verbatim Full-Height Board & Individual Hand-Held Card Fan Directive)**:
+  > los recursos deben estar como en mano, es decir ya no dejarlo en unas cards en la zona inferiror si no que expandir el alto de la vista y mostrar los recursos del player individualmente
+  - Removed bottom resource/dev card panels completely, expanded `[data-testid="board-stage"]` vertically (`h-[calc(100vh-124px)] min-h-[520px]`), and added `PlayerCardHand` rendering every individual card held by the player in a curved interactive bottom fan with per-card deal animations.
+
+- **L9 (2026-11-27 — Verbatim Hearthsea Full-Viewport Tabletop Inspiration Directive)**:
+  > https://hearthsea.com/ mira este proyecto, la idea es mostrar una mejor vista en cuanto a uso de la pantalla, algo como en ese proyecto, para esto tenemos que mejorar todo el aspecto de 3d o 2 d que tenemos https://hearthsea.com/landing/win.mp4?v=eed5290fef analiza detalladamente y dame mejores ideas para
+  - User approved full Block 1 + Block 2 redesign: 100vw x 100vh edge-to-edge walnut table, octagonal gold-trimmed frame, coastal hex cliffs & seafoam, glowing production borders & `×N` harvest badges, top player plaques + docked dice pill, slim right vertical action rail (`Construir`/`Voz IA`/`Bitácora` popovers), bottom-left floating camera pill, bottom-center individual fanned card hand, and Hearthsea-style multi-tab Victory modal (`Posiciones`, `Dados` odds chart, `Solana Escrow`, `Admirar la isla`).

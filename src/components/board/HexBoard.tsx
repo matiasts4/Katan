@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { GameState, PIP_COUNT, TerrainType } from "@/game/types";
 import { RESOURCE_SHORT_ES, TERRAIN_LABELS_ES } from "@/lib/gameLabels";
 import { cn } from "@/lib/utils";
@@ -23,9 +28,11 @@ import type { DieFaceValue } from "./board3dGeometry";
 const Board3DSceneDynamic = dynamic(() => import("./Board3DScene"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#1D120B] text-[#E6CEAA]">
-      <Box className="h-7 w-7 animate-pulse text-[#E59D36]" />
-      <span className="text-xs font-medium">Cargando tablero 3D...</span>
+    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#321E12] text-[#F5E1BE]">
+      <Box className="h-8 w-8 animate-pulse text-[#E59D36]" />
+      <span className="font-display text-sm font-bold">
+        Preparando mesa 3D de Katan...
+      </span>
     </div>
   ),
 });
@@ -35,8 +42,10 @@ interface HexBoardProps {
   interactionMode: "settlement" | "road" | "city" | "robber" | null;
   validVertices: string[];
   validEdges: string[];
+  fullViewport?: boolean;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  overlaySlot?: React.ReactNode;
   onVertexClick: (vertexId: string) => void;
   onEdgeClick: (edgeId: string) => void;
   onHexClick: (hexId: string) => void;
@@ -109,12 +118,14 @@ const PIP_GRID: Record<DieFaceValue, Array<[number, number]>> = {
   ],
 };
 
-function DieFaceMiniSvg({
+export function DieFaceMiniSvg({
   value,
   variant,
+  size = 28,
 }: {
   value: number;
   variant: "ivory" | "amber";
+  size?: number;
 }) {
   const safeVal = (
     value >= 1 && value <= 6 ? value : 1
@@ -123,8 +134,8 @@ function DieFaceMiniSvg({
 
   return (
     <svg
-      width="30"
-      height="30"
+      width={size}
+      height={size}
       viewBox="0 0 32 32"
       aria-label={`Dado ${safeVal}`}
       className="shrink-0 drop-shadow-sm"
@@ -185,8 +196,8 @@ function HexBoard2DFallback({
   onHexClick: (hexId: string) => void;
 }) {
   const hexRadius = state.board.hexSize;
-  const baseSpan = state.mode === "quick" ? 225 : 325;
-  const viewWidth = baseSpan * 2;
+  const baseSpan = state.mode === "quick" ? 235 : 335;
+  const viewWidth = baseSpan * 2.2;
   const viewHeight = baseSpan * 1.9;
   const scaledW = viewWidth / zoom;
   const scaledH = viewHeight / zoom;
@@ -200,7 +211,7 @@ function HexBoard2DFallback({
   return (
     <svg
       viewBox={viewBox}
-      className="h-full w-full select-none bg-[radial-gradient(circle_at_center,#2B84A8_0%,#1C5C7D_72%,#133E57_100%)]"
+      className="h-full w-full select-none bg-[radial-gradient(circle_at_center,#2B8FB3_0%,#1D627F_62%,#3B2213_100%)]"
       role="img"
       aria-label="Tablero hexagonal de Katan"
     >
@@ -347,26 +358,32 @@ function HexBoard2DFallback({
           transform={`translate(${port.x}, ${port.y})`}
           className="pointer-events-none"
         >
-          <rect
-            x="-19"
-            y="-9"
-            width="38"
-            height="18"
-            rx="4"
+          <circle
+            r="14"
             fill="#F8ECD0"
-            stroke="#7D5631"
-            strokeWidth="1.3"
+            stroke="#DDA842"
+            strokeWidth="2.2"
           />
           <text
-            y="3.5"
+            y="3"
             textAnchor="middle"
             fill="#24160E"
             fontSize="7"
             fontWeight="800"
           >
-            {port.ratio}:1{" "}
-            {port.resource === "any" ? "" : RESOURCE_SHORT_ES[port.resource]}
+            {port.ratio}:1
           </text>
+          {port.resource !== "any" && (
+            <text
+              y="-5"
+              textAnchor="middle"
+              fill="#7A510A"
+              fontSize="5"
+              fontWeight="700"
+            >
+              {RESOURCE_SHORT_ES[port.resource].toUpperCase()}
+            </text>
+          )}
         </g>
       ))}
 
@@ -442,8 +459,10 @@ export function HexBoard({
   interactionMode,
   validVertices,
   validEdges,
+  fullViewport = true,
   isExpanded = false,
   onToggleExpand,
+  overlaySlot,
   onVertexClick,
   onEdgeClick,
   onHexClick,
@@ -467,14 +486,22 @@ export function HexBoard({
   const validVertexSet = useMemo(() => new Set(validVertices), [validVertices]);
   const validEdgeSet = useMemo(() => new Set(validEdges), [validEdges]);
 
-  const rollSeq = useMemo(() => {
+  const { rollSeq, loggedDice } = useMemo(() => {
     for (let i = state.moveLog.length - 1; i >= 0; i--) {
-      if (state.moveLog[i].type === "ROLL_DICE") {
-        return state.moveLog[i].seq;
+      const entry = state.moveLog[i];
+      if (entry.type === "ROLL_DICE") {
+        const raw = entry.payload?.dice;
+        const dice =
+          Array.isArray(raw) && raw.length === 2
+            ? ([Number(raw[0]), Number(raw[1])] as [number, number])
+            : null;
+        return { rollSeq: entry.seq, loggedDice: dice };
       }
     }
-    return 0;
+    return { rollSeq: 0, loggedDice: null };
   }, [state.moveLog]);
+
+  const displayDice = state.lastDice ?? loggedDice;
 
   useEffect(() => {
     if (rollSeq > 0 && rollSeq !== prevRollSeqRef.current) {
@@ -504,41 +531,147 @@ export function HexBoard({
     />
   );
 
+  if (fullViewport) {
+    return (
+      <div
+        data-testid="board-stage"
+        className="relative h-screen w-screen overflow-hidden bg-[#321E12]"
+      >
+        {viewMode === "3d" ? (
+          <WebGLErrorBoundary fallback={fallback2D}>
+            <Board3DSceneDynamic
+              state={state}
+              displayDice={displayDice}
+              rollSeq={rollSeq}
+              interactionMode={interactionMode}
+              validVertices={validVertices}
+              validEdges={validEdges}
+              cameraView={cameraView}
+              resetToken={resetToken}
+              onVertexClick={onVertexClick}
+              onEdgeClick={onEdgeClick}
+              onHexClick={onHexClick}
+            />
+          </WebGLErrorBoundary>
+        ) : (
+          fallback2D
+        )}
+
+        {/* Hearthsea-style Bottom-Left Floating Camera Controls Stack */}
+        <div
+          data-testid="camera-controls-pill"
+          className="pointer-events-auto absolute bottom-3 left-3 z-20 flex flex-col items-center gap-1 rounded-2xl border border-[#8C683E]/85 bg-[#24160D]/90 p-1.5 shadow-[0_12px_28px_rgba(8,4,1,0.55)] backdrop-blur-sm"
+        >
+          {viewMode === "3d" ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={cameraView === "tabletop" ? "gold" : "wood"}
+                    aria-label="Mesa 3D"
+                    onClick={() => setCameraView("tabletop")}
+                    className="h-8 w-8 rounded-xl"
+                  >
+                    <Compass className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">Vista Mesa 3D</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={cameraView === "top" ? "gold" : "wood"}
+                    aria-label="Cenital"
+                    onClick={() => setCameraView("top")}
+                    className="h-8 w-8 rounded-xl"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">Vista Cenital</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="wood"
+                    aria-label="Centrar cámara"
+                    onClick={() => setResetToken((t) => t + 1)}
+                    className="h-8 w-8 rounded-xl"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">Restablecer cámara</TooltipContent>
+              </Tooltip>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="icon"
+                variant="wood"
+                title="Acercar"
+                onClick={() =>
+                  setZoom2D((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))
+                }
+                className="h-8 w-8 rounded-xl"
+              >
+                <ZoomIn className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="wood"
+                title="Alejar"
+                onClick={() =>
+                  setZoom2D((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))
+                }
+                className="h-8 w-8 rounded-xl"
+              >
+                <ZoomOut className="h-4 w-4" />
+              </Button>
+            </>
+          )}
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                aria-label={viewMode === "3d" ? "Vista 2D" : "Vista 3D"}
+                onClick={() => setViewMode((m) => (m === "3d" ? "2d" : "3d"))}
+                className="mt-0.5 h-7 w-full px-1.5 text-[10px] font-extrabold"
+              >
+                {viewMode === "3d" ? "2D" : "3D"}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              Cambiar a {viewMode === "3d" ? "Vista 2D" : "Vista 3D"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+
+        {overlaySlot}
+      </div>
+    );
+  }
+
   return (
     <div className="overflow-hidden rounded-2xl border-2 border-[#6D4B32] bg-[#24160D] shadow-[0_18px_48px_rgba(10,5,2,0.55)]">
-      {/* Walnut Tabletop Board Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#4D3321] bg-[#2C1B10] px-3.5 py-2">
         <div className="flex items-center gap-2">
           <Badge variant="gold">
             {state.mode === "quick" ? "Rápido · 7 Hex" : "Clásico · 19 Hex"}
           </Badge>
-          {interactionMode === "settlement" && (
-            <span className="text-xs font-semibold text-[#FCD34D]">
-              Elige un vértice iluminado para colocar tu poblado
-            </span>
-          )}
-          {interactionMode === "road" && (
-            <span className="text-xs font-semibold text-[#7DD3FC]">
-              Elige una arista iluminada para construir tu camino
-            </span>
-          )}
-          {interactionMode === "city" && (
-            <span className="text-xs font-semibold text-[#86EFAC]">
-              Elige uno de tus poblados para mejorarlo a ciudad
-            </span>
-          )}
-          {interactionMode === "robber" && (
-            <span className="text-xs font-semibold text-[#FCA5A5]">
-              Salió 7: haz clic en un hexágono para mover al Ladrón
-            </span>
-          )}
-          {!interactionMode && (
-            <span className="hidden text-xs text-[#D7BE98] sm:inline">
-              {viewMode === "3d"
-                ? "Arrastra para rotar · Rueda para acercar"
-                : "Vista plana táctica 2D"}
-            </span>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -642,20 +775,20 @@ export function HexBoard({
         </div>
       </div>
 
-      {/* Main Board Stage */}
       <div
         data-testid="board-stage"
         className={cn(
           "relative w-full transition-[height] duration-300",
           isExpanded
-            ? "h-[calc(100vh-225px)] min-h-[470px]"
-            : "h-[380px] sm:h-[450px] lg:h-[calc(100vh-265px)] lg:min-h-[410px] lg:max-h-[580px]"
+            ? "h-[calc(100vh-180px)] min-h-[500px]"
+            : "h-[calc(100vh-124px)] min-h-[520px]"
         )}
       >
         {viewMode === "3d" ? (
           <WebGLErrorBoundary fallback={fallback2D}>
             <Board3DSceneDynamic
               state={state}
+              displayDice={displayDice}
               rollSeq={rollSeq}
               interactionMode={interactionMode}
               validVertices={validVertices}
@@ -671,7 +804,6 @@ export function HexBoard({
           fallback2D
         )}
 
-        {/* Crisp Floating Dice Result HUD on Board */}
         {state.lastDice && diceSum !== null && (
           <div
             data-testid="dice-hud-badge"
@@ -697,6 +829,8 @@ export function HexBoard({
             </div>
           </div>
         )}
+
+        {overlaySlot}
       </div>
     </div>
   );
