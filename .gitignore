@@ -17,3 +17,9 @@ target/
 .vercel/
 next-env.d.ts
 *.tsbuildinfo
+
+# Anchor / Solana local
+test-ledger/
+.anchor/
+*.log
+contratos/web-demo/app/bundle.js

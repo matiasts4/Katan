@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
+  ArrowLeftRight,
   Coins,
   Cpu,
   Hexagon,
@@ -43,9 +44,15 @@ import {
   createMatchOnChain,
   getProgramIdString,
   isProgramConfigured,
+  joinMatchOnChain,
   solToLamports,
   translateKatanSolanaError,
 } from "@/lib/solana";
+import {
+  createRoom,
+  fetchRoom,
+  joinRoom,
+} from "@/lib/multiplayer";
 import { cn } from "@/lib/utils";
 
 interface MatchLobbyProps {
@@ -58,6 +65,7 @@ interface MatchLobbyProps {
     roomCode?: string;
     txSignature?: string;
     explorerUrl?: string;
+    joinedRemote?: boolean;
   }) => void;
 }
 
@@ -221,6 +229,24 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
         maxPlayers: matchType === "bot" ? 1 : 2,
         stakeLamports,
       });
+      // FASE 3: crear la sala en Supabase para el jugador remoto
+      let roomCode: string | undefined;
+      if (matchType === "multi") {
+        const code = String(res.matchId).slice(-6).toUpperCase();
+        try {
+          await createRoom({
+            code,
+            mode,
+            maxPlayers: 2,
+            stakeLamports,
+            hostWallet: wallet.publicKey!.toBase58(),
+            matchPda: res.matchPda,
+          });
+          roomCode = code;
+        } catch (roomErr) {
+          console.error("[lobby] no se pudo crear la sala:", roomErr);
+        }
+      }
       const setup = buildMatchSetup();
       onStartMatch({
         mode,
@@ -228,7 +254,7 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
         avatars: setup.avatars,
         matchPda: res.matchPda,
         stakeLamports,
-        roomCode: matchType === "multi" ? String(res.matchId).slice(-6) : undefined,
+        roomCode,
         txSignature: res.signature,
         explorerUrl: res.explorerUrl,
       });
@@ -239,18 +265,91 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
     }
   }
 
-  function handleStartDemo() {
+  /** FASE 3: un jugador remoto se une a la sala de un host. */
+  async function handleJoinRoom() {
+    setErrorMsg(null);
+    const code = roomCodeInput.trim().toUpperCase();
+    if (!code) {
+      setErrorMsg("Escribe el código de sala que te compartió el anfitrión.");
+      return;
+    }
+    if (!wallet.connected || !wallet.publicKey) {
+      setErrorMsg("Conecta tu billetera Phantom en Devnet para unirte.");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const data = await fetchRoom(code);
+      if (!data || !data.room) {
+        setErrorMsg(`No existe la sala ${code}. Pídele el código al anfitrión.`);
+        return;
+      }
+      // Entrar al escrow on-chain si la partida lo tiene
+      if (data.room.match_pda) {
+        try {
+          await joinMatchOnChain({
+            connection,
+            wallet,
+            matchPda: data.room.match_pda,
+          });
+        } catch (escrowErr) {
+          setErrorMsg(
+            translateKatanSolanaError(escrowErr) +
+              " (necesitas SOL de prueba para la apuesta)"
+          );
+          return;
+        }
+      }
+      await joinRoom(code, wallet.publicKey.toBase58());
+      onStartMatch({
+        mode: data.room.mode === "classic" ? "classic" : "quick",
+        players: [],
+        avatars: {},
+        roomCode: code,
+        matchPda: data.room.match_pda ?? undefined,
+        stakeLamports: data.room.stake_lamports,
+        joinedRemote: true,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleStartDemo() {
     setErrorMsg(null);
     const setup = buildMatchSetup();
+    // FASE 3: en modo multijugador también publicamos la sala (sin escrow)
+    // para que otro navegador pueda unirse con el código.
+    if (matchType === "multi" && wallet.publicKey) {
+      const code = roomCodeInput.trim().toUpperCase() || "KATAN1";
+      try {
+        await createRoom({
+          code,
+          mode,
+          maxPlayers: 2,
+          stakeLamports: solToLamports(stakeSol),
+          hostWallet: wallet.publicKey.toBase58(),
+        });
+      } catch (err) {
+        // sala ya existente (re-demo) o error de red: seguimos igual
+        console.error("[lobby] sala demo:", err);
+      }
+      onStartMatch({
+        mode,
+        players: setup.players,
+        avatars: setup.avatars,
+        stakeLamports: solToLamports(stakeSol),
+        roomCode: code,
+      });
+      return;
+    }
     onStartMatch({
       mode,
       players: setup.players,
       avatars: setup.avatars,
       stakeLamports: solToLamports(stakeSol),
-      roomCode:
-        matchType === "multi"
-          ? roomCodeInput.trim().toUpperCase() || "KATAN1"
-          : undefined,
     });
   }
 
@@ -622,6 +721,21 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
       )}
 
       <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+        {matchType === "multi" && (
+          <Button
+            type="button"
+            size="lg"
+            variant="secondary"
+            disabled={isSubmitting || !roomCodeInput.trim()}
+            onClick={handleJoinRoom}
+          >
+            <ArrowLeftRight className="h-4 w-4 text-[#236B42]" />
+            {isSubmitting
+              ? "Uniéndose a la sala..."
+              : "Unirse a Sala con Código"}
+          </Button>
+        )}
+
         <Button
           type="button"
           size="lg"

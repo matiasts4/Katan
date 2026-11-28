@@ -1,6 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
 import {
   ArrowLeftRight,
   Award,
@@ -45,11 +53,27 @@ import {
   GameMode,
   GameState,
   PlayerConfig,
+  Resource,
   ResourceHand,
   createEmptyHand,
   totalResources,
 } from "@/game/types";
 import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
+import {
+  buildOnChain,
+  ensureRegisteredOnChain,
+  fetchCatanPartida,
+  readOnChainHand,
+  repartirOnChain,
+  translateCatanError,
+} from "@/lib/catan";
+import {
+  fetchRoom,
+  subscribeRoomState,
+  syncRoomState,
+} from "@/lib/multiplayer";
+import { subscribeToRoom } from "@/lib/supabase";
+import type { RealtimeGameEvent } from "@/game/types";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
 import { cn } from "@/lib/utils";
@@ -121,6 +145,8 @@ export default function HomePage() {
   const [matchMeta, setMatchMeta] = useState<{
     matchPda?: string;
     stakeLamports?: number;
+    roomCode?: string;
+    isRemote?: boolean;
   } | null>(null);
   const [buildMode, setBuildMode] = useState<
     "settlement" | "road" | "city" | null
@@ -138,12 +164,31 @@ export default function HomePage() {
   const [discardHand, setDiscardHand] = useState<ResourceHand>(createEmptyHand());
   const [actionError, setActionError] = useState<string | null>(null);
   const [isDiceBadgeRolling, setIsDiceBadgeRolling] = useState(false);
+
+  // --- Solana on-chain: recursos como SPL tokens (catan_game) ---
+  const wallet = useWallet();
+  const { connection } = useConnection();
+  const [onChainHand, setOnChainHand] = useState<ResourceHand | null>(null);
+  const [onChainMsg, setOnChainMsg] = useState<string | null>(null);
+  const catanAuthorityRef = useRef<string | null>(null);
+  const registeredRef = useRef(false);
+  const syncingRef = useRef(false);
+  // --- FASE 3: multijugador (host-autoritario) ---
+  const remoteSubRef = useRef<{ broadcastAction: (e: RealtimeGameEvent) => Promise<void> } | null>(null);
+  const roomSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gameStateRef = useRef<GameState | null>(null);
+  gameStateRef.current = gameState;
   const prevRollSeqRef = useRef(0);
 
   const currentPlayer = gameState
     ? gameState.players[gameState.currentPlayerIndex]
     : null;
-  const humanPlayer = gameState?.players[0] ?? null;
+  // HOST: jugador 0. REMOTO: el jugador cuya wallet coincide con la conectada.
+  const humanPlayer = matchMeta?.isRemote
+    ? gameState?.players.find(
+        (p) => p.walletAddress === wallet.publicKey?.toBase58()
+      ) ?? null
+    : gameState?.players[0] ?? null;
 
   const isHumanTurn = Boolean(
     gameState && currentPlayer && !currentPlayer.isBot
@@ -230,10 +275,20 @@ export default function HomePage() {
 
   function dispatchSafe(action: Parameters<typeof applyAction>[1]) {
     if (!gameState) return;
+    // FASE 3 — REMOTO: las jugadas viajan al host por broadcast; no se aplican localmente.
+    if (matchMeta?.isRemote) {
+      void sendRemoteAction(action);
+      return gameState; // truthy para limpiar UI optimista (el host sincroniza de vuelta)
+    }
     try {
       setActionError(null);
       const next = applyAction(gameState, action);
       setGameState(next);
+      // FASE 3 — HOST: sincroniza el estado a la sala (debounced)
+      if (matchMeta?.roomCode && !matchMeta.isRemote) {
+        scheduleRoomSync(matchMeta.roomCode, next);
+      }
+      void syncOnChainAfterAction(gameState, next, action);
       return next;
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Acción no válida.");
@@ -241,8 +296,190 @@ export default function HomePage() {
     }
   }
 
+  /** FASE 3: un jugador remoto envía su jugada al host. */
+  async function sendRemoteAction(
+    action: Parameters<typeof applyAction>[1]
+  ) {
+    if (!matchMeta?.roomCode || !wallet.publicKey) return;
+    // Las construcciones del remoto se firman on-chain desde SU navegador
+    const isBuild =
+      action.type === "BUILD_SETTLEMENT" ||
+      action.type === "BUILD_CITY" ||
+      action.type === "BUILD_ROAD" ||
+      action.type === "BUY_DEV_CARD";
+    if (isBuild && gameState?.phase === "playing") {
+      try {
+        const edificio =
+          action.type === "BUILD_ROAD"
+            ? "road"
+            : action.type === "BUILD_SETTLEMENT"
+            ? "settlement"
+            : action.type === "BUILD_CITY"
+            ? "city"
+            : "dev_card";
+        await buildOnChain(connection, wallet, edificio);
+        setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+      } catch (err) {
+        setOnChainMsg(translateCatanError(err));
+      }
+      void refreshOnChainHand();
+    }
+    try {
+      await remoteSubRef.current?.broadcastAction({
+        type: "GAME_ACTION",
+        actorWallet: wallet.publicKey.toBase58(),
+        action: action as unknown as Record<string, unknown>,
+      } as never as RealtimeGameEvent);
+    } catch (err) {
+      setActionError(
+        "No se pudo enviar la jugada al anfitrión: " +
+          (err instanceof Error ? err.message : String(err))
+      );
+    }
+  }
+
+  /** FASE 3: sync del host con debounce (evita spamear Supabase). */
+  function scheduleRoomSync(code: string, next: GameState) {
+    if (roomSyncTimerRef.current) {
+      clearTimeout(roomSyncTimerRef.current);
+    }
+    roomSyncTimerRef.current = setTimeout(() => {
+      void syncRoomState(code, next);
+    }, 350);
+  }
+
+  // -------------------------------------------------------------------------
+  // Sincronización con el contrato de recursos (catan_game, devnet)
+  // -------------------------------------------------------------------------
+
+  const refreshOnChainHand = useCallback(async () => {
+    if (!wallet.publicKey) return;
+    try {
+      setOnChainHand(await readOnChainHand(connection, wallet.publicKey));
+    } catch {
+      // lectura silenciosa
+    }
+  }, [connection, wallet.publicKey]);
+
+  /** Registra al jugador humano on-chain al iniciar la partida (una vez). */
+  useEffect(() => {
+    if (!gameState || !wallet.publicKey || registeredRef.current) return;
+    registeredRef.current = true;
+    void (async () => {
+      try {
+        const info = await fetchCatanPartida(connection);
+        catanAuthorityRef.current = info?.authority ?? null;
+        if (!info) {
+          setOnChainMsg("Sin partida on-chain de recursos en devnet.");
+          return;
+        }
+        await ensureRegisteredOnChain(connection, wallet);
+        await refreshOnChainHand();
+        setOnChainMsg("Tus cartas de Catán son tokens en tu wallet ✅");
+      } catch (err) {
+        setOnChainMsg(translateCatanError(err));
+      }
+    })();
+  }, [gameState, wallet, connection, refreshOnChainHand]);
+
+  /**
+   * Tras cada acción del juego:
+   *  - Producción (dado, año de abundancia): la banca reparte tokens reales
+   *    a las wallets de los jugadores (firma la AUTORIDAD de la partida).
+   *  - Construcciones del humano: paga los tokens a la banca desde Phantom.
+   */
+  async function syncOnChainAfterAction(
+    prev: GameState,
+    next: GameState,
+    action: Parameters<typeof applyAction>[1]
+  ) {
+    if (!wallet.publicKey || syncingRef.current) return;
+    syncingRef.current = true;
+    try {
+      if (!catanAuthorityRef.current) {
+        catanAuthorityRef.current =
+          (await fetchCatanPartida(connection))?.authority ?? null;
+      }
+      const isAuthority =
+        catanAuthorityRef.current === wallet.publicKey.toBase58();
+
+      // 1) Diferencias de recursos por jugador entre estados.
+      const deltas = next.players
+        .map((p) => {
+          const before = prev.players.find((q) => q.id === p.id);
+          if (!before || !p.walletAddress) return null;
+          const diff: Array<[Resource, number]> = [];
+          for (const r of ALL_RESOURCES) {
+            const d = p.resources[r] - before.resources[r];
+            if (d > 0) diff.push([r, d]);
+          }
+          return diff.length ? { wallet: p.walletAddress, diff } : null;
+        })
+        .filter((x): x is { wallet: string; diff: Array<[Resource, number]> } =>
+          Boolean(x)
+        );
+
+      // 2) Producción → repartir (solo la autoridad del juego firma).
+      if (deltas.length > 0 && isAuthority) {
+        for (const d of deltas) {
+          for (const [resource, amount] of d.diff) {
+            try {
+              await repartirOnChain(
+                connection,
+                wallet,
+                new PublicKey(d.wallet),
+                resource,
+                amount
+              );
+            } catch {
+              // nunca bloquear el juego por la capa on-chain
+            }
+          }
+        }
+        await refreshOnChainHand();
+      }
+
+      // 3) Construcción del humano → pagar tokens a la banca.
+      const isHumanBuild =
+        (action.type === "BUILD_SETTLEMENT" ||
+          action.type === "BUILD_CITY" ||
+          action.type === "BUILD_ROAD" ||
+          action.type === "BUY_DEV_CARD") &&
+        action.playerId === humanPlayer?.id &&
+        next.phase === "playing";
+      if (isHumanBuild) {
+        // solo si el motor realmente cobró cartas (setup y caminos gratis no)
+        const before = prev.players.find((p) => p.id === humanPlayer!.id);
+        const after = next.players.find((p) => p.id === humanPlayer!.id);
+        const paid = before && after &&
+          totalResources(after.resources) < totalResources(before.resources);
+        if (paid) {
+          try {
+            const edificio =
+              action.type === "BUILD_ROAD"
+                ? "road"
+                : action.type === "BUILD_SETTLEMENT"
+                ? "settlement"
+                : action.type === "BUILD_CITY"
+                ? "city"
+                : "dev_card";
+            await buildOnChain(connection, wallet, edificio);
+            setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+          } catch (err) {
+            setOnChainMsg(translateCatanError(err));
+          }
+          await refreshOnChainHand();
+        }
+      }
+    } finally {
+      syncingRef.current = false;
+    }
+  }
+
   // Execute Dev B AI turns smoothly whenever an AI player holds turn or discard obligation
   useEffect(() => {
+    // FASE 3: solo el HOST corre los bots (los navegadores remotos solo renderizan)
+    if (matchMeta?.isRemote) return;
     if (!gameState || gameState.phase === "finished") return;
 
     const botDiscardId = Object.keys(gameState.pendingDiscards).find((pid) => {
@@ -284,7 +521,96 @@ export default function HomePage() {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [gameState, voiceEnabled]);
+  }, [gameState, voiceEnabled, matchMeta?.isRemote]);
+
+  // -------------------------------------------------------------------------
+  // FASE 3 — HOST: recibe jugadas del jugador remoto y detecta su ingreso
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    const code = matchMeta?.roomCode;
+    if (!code || matchMeta.isRemote || !gameState) return;
+
+    // Canal de broadcast: acciones del jugador remoto
+    const sub = subscribeToRoom(code, {
+      onGameAction: (envelope) => {
+        const action = envelope.action as Parameters<typeof applyAction>[1];
+        // Solo aceptamos acciones del jugador remoto (valida su wallet contra
+        // la wallet asignada al jugador en el estado del juego).
+        const actor = gameStateRef.current?.players.find(
+          (p) => p.id === action.playerId
+        );
+        if (!actor || actor.walletAddress !== envelope.actorWallet) return;
+        if (actor.id === gameStateRef.current?.players[0]?.id) return; // p1 = host local
+        dispatchSafe(action);
+      },
+    });
+    remoteSubRef.current = sub as never;
+
+    // DB realtime: PLAYER_JOINED → asignar la wallet al jugador remoto (p2)
+    const dbSub = subscribeRoomState(code, {
+      onEvent: (event) => {
+        if (event.event_type !== "PLAYER_JOINED") return;
+        const current = gameStateRef.current;
+        if (!current) return;
+        const guest = current.players.find(
+          (p) => p.id !== current.players[0]?.id && !p.isBot
+        );
+        if (!guest || guest.walletAddress === event.actor_wallet) return;
+        const players = current.players.map((p) =>
+          p.id === guest.id ? { ...p, walletAddress: event.actor_wallet } : p
+        );
+        const next = { ...current, players };
+        setGameState(next);
+        setMatchConfig((cfg) => (cfg ? { ...cfg, players } : cfg));
+        scheduleRoomSync(code, next);
+      },
+    });
+
+    return () => {
+      void sub.unsubscribe();
+      dbSub.unsubscribe();
+      remoteSubRef.current = null;
+    };
+  }, [matchMeta?.roomCode, matchMeta?.isRemote, Boolean(gameState)]);
+
+  // -------------------------------------------------------------------------
+  // FASE 3 — REMOTO: el estado del juego llega desde Supabase en vivo
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    const code = matchMeta?.roomCode;
+    if (!code || !matchMeta.isRemote) return;
+
+    // Estado inicial inmediato + suscripción a cambios
+    void (async () => {
+      const data = await fetchRoom(code);
+      if (data?.room?.state_json) {
+        setGameState(data.room.state_json);
+      }
+    })();
+
+    const dbSub = subscribeRoomState(code, {
+      onState: (state) => {
+        setGameState(state);
+        // reset de UI derivada al cambiar el turno
+        setBuildMode(null);
+      },
+      onStatus: (status) => {
+        if (status === "finished") {
+          setBotQuote("Partida finalizada.");
+        }
+      },
+    });
+
+    // Canal de broadcast para ENVIAR nuestras jugadas al host
+    const sub = subscribeToRoom(code, { onGameAction: () => {} });
+    remoteSubRef.current = sub as never;
+
+    return () => {
+      dbSub.unsubscribe();
+      void sub.unsubscribe();
+      remoteSubRef.current = null;
+    };
+  }, [matchMeta?.roomCode, matchMeta?.isRemote]);
 
   function handleStartMatch(params: {
     mode: GameMode;
@@ -292,7 +618,27 @@ export default function HomePage() {
     avatars?: Record<string, CharacterProfile>;
     matchPda?: string;
     stakeLamports?: number;
+    roomCode?: string;
+    joinedRemote?: boolean;
   }) {
+    // FASE 3 — modo REMOTO: no creamos juego local; el estado llega por realtime.
+    if (params.joinedRemote) {
+      setMatchConfig({ mode: params.mode, players: params.players, avatars: params.avatars });
+      setPlayerAvatars(params.avatars ?? {});
+      setGameState(null);
+      setMatchMeta({
+        matchPda: params.matchPda,
+        stakeLamports: params.stakeLamports,
+        roomCode: params.roomCode,
+        isRemote: true,
+      });
+      setBuildMode(null);
+      setActivePanel(null);
+      setActionError(null);
+      const intro = "Uniéndose a la sala… esperando el tablero del anfitrión.";
+      setBotQuote(intro);
+      return;
+    }
     const initial = createInitialState(params.mode, params.players);
     setMatchConfig({
       mode: params.mode,
@@ -304,6 +650,8 @@ export default function HomePage() {
     setMatchMeta({
       matchPda: params.matchPda,
       stakeLamports: params.stakeLamports,
+      roomCode: params.roomCode,
+      isRemote: false,
     });
     setBuildMode(null);
     setActivePanel(null);
@@ -311,6 +659,10 @@ export default function HomePage() {
     setDiscardHand(createEmptyHand());
     setActionError(null);
     prevRollSeqRef.current = 0;
+    // FASE 3: el host publica el estado inicial de la sala
+    if (params.roomCode) {
+      void syncRoomState(params.roomCode, initial);
+    }
     const intro =
       "Partida iniciada. Coloquen sus primeros poblados y caminos.";
     setBotQuote(intro);
@@ -390,6 +742,33 @@ export default function HomePage() {
   const discardSelectedCount = totalResources(discardHand);
 
   if (!gameState) {
+    // FASE 3 — REMOTO esperando el estado del host
+    if (matchMeta?.isRemote) {
+      return (
+        <TooltipProvider delayDuration={200}>
+          <div className="min-h-screen text-[#FAF2E1]">
+            <header className="sticky top-0 z-30 border-b border-[#543824] bg-[#21140C]/95 shadow-md backdrop-blur-md">
+              <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
+                <span className="font-display text-base font-extrabold tracking-tight">
+                  Katan
+                </span>
+                <WalletConnectButton />
+              </div>
+            </header>
+            <main className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-20 text-center">
+              <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#F2C675] border-t-transparent" />
+              <h2 className="font-display text-xl font-extrabold">
+                Uniéndose a la sala {matchMeta.roomCode}…
+              </h2>
+              <p className="text-sm text-[#DFC8A2]">
+                Esperando el tablero del anfitrión. Si no carga en unos
+                segundos, verifica el código de sala con quien creó la partida.
+              </p>
+            </main>
+          </div>
+        </TooltipProvider>
+      );
+    }
     return (
       <TooltipProvider delayDuration={200}>
         <div className="min-h-screen text-[#FAF2E1]">
@@ -473,6 +852,32 @@ export default function HomePage() {
                 data-testid="bottom-tabletop-dock"
                 className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 pb-2.5 pl-[62px] pr-3 lg:flex-row lg:items-end lg:justify-between lg:gap-4 lg:pl-[74px] lg:pr-4"
               >
+                <div
+                  data-testid="onchain-hand"
+                  className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border-2 border-[#D2B68A] bg-[#FAF2E1]/95 px-3 py-1.5 text-[11px] font-semibold text-[#543824] shadow-lg"
+                >
+                  <span className="text-[#921D1A]">⛓ Cartas en tu wallet:</span>
+                  {onChainHand
+                    ? ALL_RESOURCES.map((r) => (
+                        <span key={r} data-testid={`onchain-${r}`}>
+                          {RESOURCE_LABELS_ES[r]} {onChainHand[r]}
+                        </span>
+                      ))
+                    : "conecta tu Phantom…"}
+                  {onChainMsg && (
+                    <span className="text-[#7A5A2E]" title={onChainMsg}>
+                      · {onChainMsg.slice(0, 46)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="underline decoration-dotted"
+                    onClick={() => void refreshOnChainHand()}
+                  >
+                    ↻
+                  </button>
+                </div>
+
                 <PlayerCardHand
                   key={`${matchConfig?.mode ?? "q"}-${gameState.seed}`}
                   embedded
@@ -534,6 +939,16 @@ export default function HomePage() {
 
         {/* Top-Left Compact Escrow & Bot Voice Micro-Status */}
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[230px] flex-col gap-1.5">
+          {matchMeta?.roomCode && !matchMeta.isRemote && (
+            <div className="pointer-events-auto inline-flex items-center gap-1.5 self-start rounded-full border border-[#D2B68A] bg-[#3B2618]/90 px-3 py-1 text-[11px] font-bold tracking-widest text-[#F8E4C0] shadow-md backdrop-blur-sm">
+              SALA {matchMeta.roomCode} — comparte el código
+            </div>
+          )}
+          {matchMeta?.roomCode && matchMeta.isRemote && (
+            <div className="pointer-events-auto inline-flex items-center gap-1.5 self-start rounded-full border border-[#4D8B64] bg-[#1E442D]/90 px-3 py-1 text-[11px] font-bold tracking-widest text-[#D6F5E0] shadow-md backdrop-blur-sm">
+              SALA {matchMeta.roomCode} (jugador remoto)
+            </div>
+          )}
           {matchMeta?.matchPda && (
             <a
               href={getExplorerAddressUrl(matchMeta.matchPda)}

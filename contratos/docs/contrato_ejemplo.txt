@@ -1,0 +1,91 @@
+use anchor_lang::prelude::*;
+use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount};
+
+declare_id!("Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS");
+
+#[program]
+pub mod catan_game {
+    use super::*;
+
+    // Inicializa la partida y acuña las 19 cartas de cada uno de los 5 recursos para la banca
+    pub fn inicializar_banca(ctx: Context<InicializarBanca>) -> Result<()> {
+        let partida = &mut ctx.accounts.partida;
+        partida.authority = ctx.accounts.authority.key();
+        partida.bump = ctx.bumps.partida;
+
+        let seeds = &[b"partida".as_ref(), &[partida.bump]];
+        let signer = &[&seeds[..]];
+
+        // Acuñar 19 unidades de cada uno de los 5 recursos en las bóvedas de la banca
+        let recursos = [
+            (&ctx.accounts.mint_madera, &ctx.accounts.banca_madera),
+            (&ctx.accounts.mint_arcilla, &ctx.accounts.banca_arcilla),
+            (&ctx.accounts.mint_lana, &ctx.accounts.banca_lana),
+            (&ctx.accounts.mint_trigo, &ctx.accounts.banca_trigo),
+            (&ctx.accounts.mint_piedra, &ctx.accounts.banca_piedra),
+        ];
+
+        for (mint, boveda) in recursos.iter() {
+            let cpi_accounts = MintTo {
+                mint: mint.to_account_info(),
+                to: boveda.to_account_info(),
+                authority: partida.to_account_info(),
+            };
+            let cpi_program = ctx.accounts.token_program.to_account_info();
+            let cpi_ctx = CpiContext::new_with_signer(cpi_program, cpi_accounts, signer);
+            
+            // En Catán básico hay 19 cartas por recurso (0 decimales)
+            token::mint_to(cpi_ctx, 19)?;
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Accounts)]
+pub struct InicializarBanca<'info> {
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + 32 + 1,
+        seeds = [b"partida"],
+        bump
+    )]
+    pub partida: Account<'info, Partida>,
+
+    // Los 5 Mints de recursos (0 decimales porque son cartas enteras)
+    #[account(init, payer = authority, mint::decimals = 0, mint::authority = partida)]
+    pub mint_madera: Account<'info, Mint>,
+    #[account(init, payer = authority, mint::decimals = 0, mint::authority = partida)]
+    pub mint_arcilla: Account<'info, Mint>,
+    #[account(init, payer = authority, mint::decimals = 0, mint::authority = partida)]
+    pub mint_lana: Account<'info, Mint>,
+    #[account(init, payer = authority, mint::decimals = 0, mint::authority = partida)]
+    pub mint_trigo: Account<'info, Mint>,
+    #[account(init, payer = authority, mint::decimals = 0, mint::authority = partida)]
+    pub mint_piedra: Account<'info, Mint>,
+
+    // Bóvedas de la banca que guardan los tokens disponibles
+    #[account(init, payer = authority, token::mint = mint_madera, token::authority = partida)]
+    pub banca_madera: Account<'info, TokenAccount>,
+    #[account(init, payer = authority, token::mint = mint_arcilla, token::authority = partida)]
+    pub banca_arcilla: Account<'info, TokenAccount>,
+    #[account(init, payer = authority, token::mint = mint_lana, token::authority = partida)]
+    pub banca_lana: Account<'info, TokenAccount>,
+    #[account(init, payer = authority, token::mint = mint_trigo, token::authority = partida)]
+    pub banca_trigo: Account<'info, TokenAccount>,
+    #[account(init, payer = authority, token::mint = mint_piedra, token::authority = partida)]
+    pub banca_piedra: Account<'info, TokenAccount>,
+
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    pub system_program: Program<'info, System>,
+    pub token_program: Program<'info, Token>,
+    pub rent: Sysvar<'info, Rent>,
+}
+
+#[account]
+pub struct Partida {
+    pub authority: Pubkey,
+    pub bump: u8,
+}

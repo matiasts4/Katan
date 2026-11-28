@@ -1,0 +1,27 @@
+{
+  "name": "katan-contratos",
+  "private": true,
+  "scripts": {
+    "test": "ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts",
+    "web": "node web-demo/build-web.mjs && python3 -m http.server 5173 --directory web-demo/app",
+    "importar": "node scripts/importar-phantom.mjs",
+    "partida": "ts-node -P ./tsconfig.json scripts/iniciar-partida.ts",
+    "build:web": "node web-demo/build-web.mjs"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "^0.31.0",
+    "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "^1.95.3",
+    "bs58": "^6.0.0",
+    "buffer": "^6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "chai": "^4.5.0",
+    "esbuild": "^0.28.2",
+    "mocha": "^10.4.0",
+    "ts-mocha": "^10.0.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.5.4"
+  }
+}
