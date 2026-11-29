@@ -20,6 +20,7 @@ import { boardHashToHex, computeBoardHash } from "@/game/hash";
 import { GameState } from "@/game/types";
 import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
 import { computeDiceHistogram, computePlayerStandings } from "@/lib/matchStats";
+import { finishRoomMatch } from "@/lib/multiplayer";
 import {
   finishMatchOnChain,
   isProgramConfigured,
@@ -31,6 +32,7 @@ interface VictoryModalProps {
   state: GameState;
   playerAvatars?: Record<string, CharacterProfile>;
   matchPda?: string;
+  roomCode?: string;
   stakeLamports?: number;
   onAdmireIsland?: () => void;
   onPlayAgain?: () => void;
@@ -41,6 +43,7 @@ export function VictoryModal({
   state,
   playerAvatars,
   matchPda,
+  roomCode,
   stakeLamports,
   onAdmireIsland,
   onPlayAgain,
@@ -53,6 +56,8 @@ export function VictoryModal({
   const [boardHashBytes, setBoardHashBytes] = useState<Uint8Array | null>(null);
   const [settling, setSettling] = useState(false);
   const [explorerUrl, setExplorerUrl] = useState<string | null>(null);
+  const [leaderboardSaved, setLeaderboardSaved] = useState(false);
+  const [savingLeaderboard, setSavingLeaderboard] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showTable, setShowTable] = useState(false);
 
@@ -78,6 +83,47 @@ export function VictoryModal({
     Boolean(wallet.publicKey) &&
     boardHashBytes !== null;
 
+  async function persistMatchLeaderboard(txSignature?: string | null) {
+    if (!winner) return null;
+    const winnerPubkey = winner.walletAddress || wallet.publicKey?.toBase58();
+    if (!winnerPubkey) return null;
+    const hostWallet =
+      state.players[0]?.walletAddress ||
+      wallet.publicKey?.toBase58() ||
+      winnerPubkey;
+    const participantWallets = Array.from(
+      new Set([
+        ...state.players
+          .map((p) => p.walletAddress?.trim() || "")
+          .filter((w) => w.length > 0),
+        winnerPubkey,
+      ])
+    );
+
+    setSavingLeaderboard(true);
+    try {
+      const saved = await finishRoomMatch({
+        roomCode,
+        mode: state.mode,
+        maxPlayers: state.players.length,
+        hostWallet,
+        winnerWallet: winnerPubkey,
+        participantWallets,
+        potLamports: stakeLamports ?? 0,
+        matchPda: matchPda ?? null,
+        txSignature: txSignature ?? null,
+        finalBoardHash: boardHashHex || null,
+        stateJson: state,
+      });
+      if (saved) {
+        setLeaderboardSaved(true);
+      }
+      return saved;
+    } finally {
+      setSavingLeaderboard(false);
+    }
+  }
+
   async function handleFinishOnChain() {
     if (!matchPda || !boardHashBytes || !wallet.publicKey) return;
     setErrorMsg(null);
@@ -93,6 +139,7 @@ export function VictoryModal({
         finalBoardHash: boardHashBytes,
       });
       setExplorerUrl(res.explorerUrl);
+      await persistMatchLeaderboard(res.signature);
     } catch (err) {
       setErrorMsg(translateKatanSolanaError(err));
     } finally {
@@ -408,6 +455,29 @@ export function VictoryModal({
                   {settling
                     ? "Liquidando Pozo en Solana..."
                     : "Liquidar Pozo al Ganador en Solana Devnet"}
+                </Button>
+              )
+            )}
+
+            {leaderboardSaved ? (
+              <div className="rounded-lg border border-[#A5D3B3] bg-[#E5F4EA] px-3 py-2 text-center text-xs font-bold text-[#1C5C36]">
+                Resultado guardado en el Ranking Devnet (Supabase) ✅
+              </div>
+            ) : (
+              !canSettleOnChain &&
+              wallet.publicKey && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  disabled={savingLeaderboard}
+                  onClick={() => void persistMatchLeaderboard(null)}
+                >
+                  <Trophy className="h-3.5 w-3.5 text-[#C97A16]" />
+                  {savingLeaderboard
+                    ? "Guardando en Ranking..."
+                    : "Guardar victoria en Ranking Supabase"}
                 </Button>
               )
             )}

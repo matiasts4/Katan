@@ -65,14 +65,16 @@ import {
   fetchCatanPartida,
   readOnChainHand,
   repartirOnChain,
+  tradeWithBank,
   translateCatanError,
 } from "@/lib/catan";
 import {
+  broadcastGameAction,
   fetchRoom,
+  isLocalPlayersTurn,
   subscribeRoomState,
   syncRoomState,
 } from "@/lib/multiplayer";
-import { subscribeToRoom } from "@/lib/supabase";
 import type { RealtimeGameEvent } from "@/game/types";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
@@ -101,7 +103,9 @@ async function playBotVoiceLine(
   state: GameState,
   eventType: "turn" | "trade_proposal" | "robber" | "victory",
   fallbackText: string,
-  enabled: boolean
+  enabled: boolean,
+  onSpeakingChange?: (speaking: boolean) => void,
+  onTranscript?: (text: string) => void
 ) {
   if (!enabled) return;
   try {
@@ -119,16 +123,26 @@ async function playBotVoiceLine(
     if (res.ok) {
       const payload = (await res.json()) as {
         audioBase64?: string | null;
+        transcript?: string;
       };
+      if (payload.transcript) {
+        onTranscript?.(payload.transcript);
+      }
       if (payload.audioBase64) {
         const audio = new Audio(`data:audio/mpeg;base64,${payload.audioBase64}`);
+        audio.onplay = () => onSpeakingChange?.(true);
+        audio.onended = () => onSpeakingChange?.(false);
+        audio.onerror = () => onSpeakingChange?.(false);
+        onSpeakingChange?.(true);
         await audio.play();
         return;
       }
     }
   } catch {
+    onSpeakingChange?.(false);
     // Fall back to Web Speech API smoothly
   }
+  onSpeakingChange?.(false);
   speakSpanish(fallbackText, enabled);
 }
 
@@ -158,6 +172,7 @@ export default function HomePage() {
   const [isAdmiringIsland, setIsAdmiringIsland] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [isBotSpeaking, setIsBotSpeaking] = useState(false);
   const [botQuote, setBotQuote] = useState<string>(
     "Listo para negociar trueques cuando empiece la partida."
   );
@@ -171,13 +186,13 @@ export default function HomePage() {
   const [onChainHand, setOnChainHand] = useState<ResourceHand | null>(null);
   const [onChainMsg, setOnChainMsg] = useState<string | null>(null);
   const catanAuthorityRef = useRef<string | null>(null);
-  const registeredRef = useRef(false);
+  const registeredWalletRef = useRef<string | null>(null);
   const syncingRef = useRef(false);
   // --- FASE 3: multijugador (host-autoritario) ---
-  const remoteSubRef = useRef<{ broadcastAction: (e: RealtimeGameEvent) => Promise<void> } | null>(null);
   const roomSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gameStateRef = useRef<GameState | null>(null);
   gameStateRef.current = gameState;
+  const dispatchSafeRef = useRef<typeof dispatchSafe | null>(null);
   const prevRollSeqRef = useRef(0);
 
   const currentPlayer = gameState
@@ -190,9 +205,12 @@ export default function HomePage() {
       ) ?? null
     : gameState?.players[0] ?? null;
 
-  const isHumanTurn = Boolean(
-    gameState && currentPlayer && !currentPlayer.isBot
-  );
+  const isMultiplayerRoom = Boolean(matchMeta?.roomCode);
+  const isHumanTurn = isLocalPlayersTurn({
+    gameState,
+    humanPlayerId: humanPlayer?.id ?? null,
+    isMultiplayerRoom,
+  });
 
   const pendingHumanDiscard =
     gameState && humanPlayer
@@ -230,25 +248,23 @@ export default function HomePage() {
   }, [latestRollSeq]);
 
   const interactionMode = useMemo(() => {
-    if (!gameState || !currentPlayer) return null;
+    if (!gameState || !currentPlayer || !isHumanTurn) return null;
 
     if (
       gameState.phase === "playing" &&
-      gameState.subPhase === "move_robber" &&
-      !currentPlayer.isBot
+      gameState.subPhase === "move_robber"
     ) {
       return "robber" as const;
     }
 
     if (
       gameState.phase === "playing" &&
-      gameState.subPhase === "road_building" &&
-      !currentPlayer.isBot
+      gameState.subPhase === "road_building"
     ) {
       return "road" as const;
     }
 
-    if (gameState.phase === "setup" && !currentPlayer.isBot) {
+    if (gameState.phase === "setup") {
       return gameState.setupStep?.expecting === "settlement"
         ? ("settlement" as const)
         : ("road" as const);
@@ -257,79 +273,94 @@ export default function HomePage() {
     if (
       gameState.phase === "playing" &&
       gameState.turnPhase === "main" &&
-      gameState.subPhase === "none" &&
-      !currentPlayer.isBot
+      gameState.subPhase === "none"
     ) {
       return buildMode;
     }
 
     return null;
-  }, [gameState, currentPlayer, buildMode]);
+  }, [gameState, currentPlayer, isHumanTurn, buildMode]);
 
   const validPlacements = useMemo(() => {
-    if (!gameState || !currentPlayer) {
+    if (!gameState || !currentPlayer || !isHumanTurn) {
       return { vertices: [], edges: [], cityVertices: [] };
     }
     return getValidPlacements(gameState, currentPlayer.id);
-  }, [gameState, currentPlayer]);
+  }, [gameState, currentPlayer, isHumanTurn]);
 
   function dispatchSafe(action: Parameters<typeof applyAction>[1]) {
-    if (!gameState) return;
+    const latest = gameStateRef.current;
+    if (!latest) return;
     // FASE 3 — REMOTO: las jugadas viajan al host por broadcast; no se aplican localmente.
     if (matchMeta?.isRemote) {
       void sendRemoteAction(action);
-      return gameState; // truthy para limpiar UI optimista (el host sincroniza de vuelta)
+      return latest; // truthy para limpiar UI optimista (el host sincroniza de vuelta)
     }
     try {
       setActionError(null);
-      const next = applyAction(gameState, action);
+      const next = applyAction(latest, action);
+      gameStateRef.current = next;
       setGameState(next);
       // FASE 3 — HOST: sincroniza el estado a la sala (debounced)
       if (matchMeta?.roomCode && !matchMeta.isRemote) {
         scheduleRoomSync(matchMeta.roomCode, next);
       }
-      void syncOnChainAfterAction(gameState, next, action);
+      void syncOnChainAfterAction(latest, next, action);
       return next;
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Acción no válida.");
       return undefined;
     }
   }
+  dispatchSafeRef.current = dispatchSafe;
 
   /** FASE 3: un jugador remoto envía su jugada al host. */
   async function sendRemoteAction(
     action: Parameters<typeof applyAction>[1]
   ) {
     if (!matchMeta?.roomCode || !wallet.publicKey) return;
-    // Las construcciones del remoto se firman on-chain desde SU navegador
+    // Las construcciones y comercios 4:1 del remoto se firman on-chain desde SU navegador
     const isBuild =
       action.type === "BUILD_SETTLEMENT" ||
       action.type === "BUILD_CITY" ||
       action.type === "BUILD_ROAD" ||
       action.type === "BUY_DEV_CARD";
-    if (isBuild && gameState?.phase === "playing") {
+    const isBank4to1 =
+      action.type === "BANK_TRADE" && action.giveAmount === 4;
+    if ((isBuild || isBank4to1) && gameStateRef.current?.phase === "playing") {
       try {
-        const edificio =
-          action.type === "BUILD_ROAD"
-            ? "road"
-            : action.type === "BUILD_SETTLEMENT"
-            ? "settlement"
-            : action.type === "BUILD_CITY"
-            ? "city"
-            : "dev_card";
-        await buildOnChain(connection, wallet, edificio);
-        setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+        if (action.type === "BANK_TRADE") {
+          await tradeWithBank(
+            connection,
+            wallet,
+            action.giveResource,
+            action.receiveResource
+          );
+          setOnChainMsg("Comercio 4:1 ejecutado con tokens SPL on-chain ✅");
+        } else {
+          const edificio =
+            action.type === "BUILD_ROAD"
+              ? "road"
+              : action.type === "BUILD_SETTLEMENT"
+              ? "settlement"
+              : action.type === "BUILD_CITY"
+              ? "city"
+              : "dev_card";
+          await buildOnChain(connection, wallet, edificio);
+          setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+        }
       } catch (err) {
         setOnChainMsg(translateCatanError(err));
       }
       void refreshOnChainHand();
     }
     try {
-      await remoteSubRef.current?.broadcastAction({
+      await broadcastGameAction(matchMeta.roomCode, {
         type: "GAME_ACTION",
         actorWallet: wallet.publicKey.toBase58(),
         action: action as unknown as Record<string, unknown>,
-      } as never as RealtimeGameEvent);
+        sentAt: new Date().toISOString(),
+      } as unknown as RealtimeGameEvent);
     } catch (err) {
       setActionError(
         "No se pudo enviar la jugada al anfitrión: " +
@@ -361,15 +392,19 @@ export default function HomePage() {
     }
   }, [connection, wallet.publicKey]);
 
-  /** Registra al jugador humano on-chain al iniciar la partida (una vez). */
+  /** Registra al jugador humano on-chain al iniciar la partida (una vez por wallet). */
   useEffect(() => {
-    if (!gameState || !wallet.publicKey || registeredRef.current) return;
-    registeredRef.current = true;
+    const walletKey = wallet.publicKey?.toBase58();
+    if (!gameState || !walletKey || registeredWalletRef.current === walletKey) {
+      return;
+    }
+    registeredWalletRef.current = walletKey;
     void (async () => {
       try {
         const info = await fetchCatanPartida(connection);
         catanAuthorityRef.current = info?.authority ?? null;
         if (!info) {
+          registeredWalletRef.current = null;
           setOnChainMsg("Sin partida on-chain de recursos en devnet.");
           return;
         }
@@ -377,6 +412,7 @@ export default function HomePage() {
         await refreshOnChainHand();
         setOnChainMsg("Tus cartas de Catán son tokens en tu wallet ✅");
       } catch (err) {
+        registeredWalletRef.current = null;
         setOnChainMsg(translateCatanError(err));
       }
     })();
@@ -471,6 +507,27 @@ export default function HomePage() {
           await refreshOnChainHand();
         }
       }
+
+      // 4) Comercio 4:1 con la banca → intercambiar tokens SPL on-chain.
+      if (
+        action.type === "BANK_TRADE" &&
+        action.giveAmount === 4 &&
+        action.playerId === humanPlayer?.id &&
+        next.phase === "playing"
+      ) {
+        try {
+          await tradeWithBank(
+            connection,
+            wallet,
+            action.giveResource,
+            action.receiveResource
+          );
+          setOnChainMsg("Comercio 4:1 ejecutado con tokens SPL on-chain ✅");
+        } catch (err) {
+          setOnChainMsg(translateCatanError(err));
+        }
+        await refreshOnChainHand();
+      }
     } finally {
       syncingRef.current = false;
     }
@@ -497,7 +554,11 @@ export default function HomePage() {
       try {
         const decision = evaluateBotAction(gameState, actorBotId);
         const next = applyAction(gameState, decision.action);
+        gameStateRef.current = next;
         setGameState(next);
+        if (matchMeta?.roomCode && !matchMeta.isRemote) {
+          scheduleRoomSync(matchMeta.roomCode, next);
+        }
 
         if (decision.spanishLine && gameState.phase !== "setup") {
           setBotQuote(decision.spanishLine);
@@ -512,7 +573,8 @@ export default function HomePage() {
             next,
             voiceEvent,
             decision.spanishLine,
-            voiceEnabled
+            voiceEnabled,
+            setIsBotSpeaking
           );
         }
       } catch {
@@ -521,57 +583,83 @@ export default function HomePage() {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [gameState, voiceEnabled, matchMeta?.isRemote]);
+  }, [gameState, voiceEnabled, matchMeta?.isRemote, matchMeta?.roomCode]);
 
   // -------------------------------------------------------------------------
   // FASE 3 — HOST: recibe jugadas del jugador remoto y detecta su ingreso
   // -------------------------------------------------------------------------
+  const hasActiveMatch = Boolean(gameState);
   useEffect(() => {
     const code = matchMeta?.roomCode;
-    if (!code || matchMeta.isRemote || !gameState) return;
+    if (!code || matchMeta.isRemote || !hasActiveMatch) return;
 
-    // Canal de broadcast: acciones del jugador remoto
-    const sub = subscribeToRoom(code, {
+    const assignGuestWallet = (actorWallet: string) => {
+      const current = gameStateRef.current;
+      if (!current || !actorWallet) return;
+      const guest = current.players.find(
+        (p) => p.id !== current.players[0]?.id && !p.isBot
+      );
+      if (!guest || guest.walletAddress === actorWallet) return;
+      const players = current.players.map((p) =>
+        p.id === guest.id ? { ...p, walletAddress: actorWallet } : p
+      );
+      const next = { ...current, players };
+      gameStateRef.current = next;
+      setGameState(next);
+      setMatchConfig((cfg) => (cfg ? { ...cfg, players } : cfg));
+      void syncRoomState(code, next);
+    };
+
+    // Canal unificado Broadcast + Postgres Changes para jugadas remotas e ingreso
+    const dbSub = subscribeRoomState(code, {
       onGameAction: (envelope) => {
         const action = envelope.action as Parameters<typeof applyAction>[1];
-        // Solo aceptamos acciones del jugador remoto (valida su wallet contra
-        // la wallet asignada al jugador en el estado del juego).
-        const actor = gameStateRef.current?.players.find(
-          (p) => p.id === action.playerId
-        );
-        if (!actor || actor.walletAddress !== envelope.actorWallet) return;
-        if (actor.id === gameStateRef.current?.players[0]?.id) return; // p1 = host local
-        dispatchSafe(action);
-      },
-    });
-    remoteSubRef.current = sub as never;
-
-    // DB realtime: PLAYER_JOINED → asignar la wallet al jugador remoto (p2)
-    const dbSub = subscribeRoomState(code, {
-      onEvent: (event) => {
-        if (event.event_type !== "PLAYER_JOINED") return;
         const current = gameStateRef.current;
         if (!current) return;
-        const guest = current.players.find(
-          (p) => p.id !== current.players[0]?.id && !p.isBot
-        );
-        if (!guest || guest.walletAddress === event.actor_wallet) return;
-        const players = current.players.map((p) =>
-          p.id === guest.id ? { ...p, walletAddress: event.actor_wallet } : p
-        );
-        const next = { ...current, players };
-        setGameState(next);
-        setMatchConfig((cfg) => (cfg ? { ...cfg, players } : cfg));
-        scheduleRoomSync(code, next);
+        // Solo aceptamos acciones del jugador remoto (valida su wallet contra
+        // la wallet asignada al jugador en el estado del juego).
+        const actor = current.players.find((p) => p.id === action.playerId);
+        if (!actor || actor.walletAddress !== envelope.actorWallet) return;
+        if (actor.id === current.players[0]?.id) return; // p1 = host local
+        dispatchSafeRef.current?.(action);
+      },
+      onEvent: (event) => {
+        if (event.event_type === "PLAYER_JOINED") {
+          assignGuestWallet(event.actor_wallet);
+        }
       },
     });
 
-    return () => {
-      void sub.unsubscribe();
-      dbSub.unsubscribe();
-      remoteSubRef.current = null;
+    const checkJoinedEvents = async (): Promise<boolean> => {
+      const current = gameStateRef.current;
+      const guest = current?.players.find(
+        (p) => p.id !== current.players[0]?.id && !p.isBot
+      );
+      if (guest?.walletAddress) return true;
+      const data = await fetchRoom(code);
+      const joined = data?.events
+        ?.slice()
+        .reverse()
+        .find((ev) => ev.event_type === "PLAYER_JOINED" && ev.actor_wallet);
+      if (joined) {
+        assignGuestWallet(joined.actor_wallet);
+        return true;
+      }
+      return false;
     };
-  }, [matchMeta?.roomCode, matchMeta?.isRemote, Boolean(gameState)]);
+
+    void checkJoinedEvents();
+    const pollTimer = setInterval(() => {
+      void checkJoinedEvents().then((done) => {
+        if (done) clearInterval(pollTimer);
+      });
+    }, 3000);
+
+    return () => {
+      clearInterval(pollTimer);
+      dbSub.unsubscribe();
+    };
+  }, [matchMeta?.roomCode, matchMeta?.isRemote, hasActiveMatch]);
 
   // -------------------------------------------------------------------------
   // FASE 3 — REMOTO: el estado del juego llega desde Supabase en vivo
@@ -580,16 +668,31 @@ export default function HomePage() {
     const code = matchMeta?.roomCode;
     if (!code || !matchMeta.isRemote) return;
 
-    // Estado inicial inmediato + suscripción a cambios
-    void (async () => {
+    const syncInitialRoom = async (): Promise<boolean> => {
       const data = await fetchRoom(code);
       if (data?.room?.state_json) {
+        gameStateRef.current = data.room.state_json;
         setGameState(data.room.state_json);
+        return true;
       }
-    })();
+      return false;
+    };
+
+    void syncInitialRoom();
+    const retryTimer = setInterval(() => {
+      if (gameStateRef.current) {
+        clearInterval(retryTimer);
+        return;
+      }
+      void syncInitialRoom().then((loaded) => {
+        if (loaded) clearInterval(retryTimer);
+      });
+    }, 2500);
 
     const dbSub = subscribeRoomState(code, {
       onState: (state) => {
+        clearInterval(retryTimer);
+        gameStateRef.current = state;
         setGameState(state);
         // reset de UI derivada al cambiar el turno
         setBuildMode(null);
@@ -601,14 +704,9 @@ export default function HomePage() {
       },
     });
 
-    // Canal de broadcast para ENVIAR nuestras jugadas al host
-    const sub = subscribeToRoom(code, { onGameAction: () => {} });
-    remoteSubRef.current = sub as never;
-
     return () => {
+      clearInterval(retryTimer);
       dbSub.unsubscribe();
-      void sub.unsubscribe();
-      remoteSubRef.current = null;
     };
   }, [matchMeta?.roomCode, matchMeta?.isRemote]);
 
@@ -625,6 +723,7 @@ export default function HomePage() {
     if (params.joinedRemote) {
       setMatchConfig({ mode: params.mode, players: params.players, avatars: params.avatars });
       setPlayerAvatars(params.avatars ?? {});
+      gameStateRef.current = null;
       setGameState(null);
       setMatchMeta({
         matchPda: params.matchPda,
@@ -646,6 +745,7 @@ export default function HomePage() {
       avatars: params.avatars,
     });
     setPlayerAvatars(params.avatars ?? {});
+    gameStateRef.current = initial;
     setGameState(initial);
     setMatchMeta({
       matchPda: params.matchPda,
@@ -666,7 +766,18 @@ export default function HomePage() {
     const intro =
       "Partida iniciada. Coloquen sus primeros poblados y caminos.";
     setBotQuote(intro);
-    speakSpanish(intro, voiceEnabled);
+    if (initial.players.some((p) => p.isBot)) {
+      void playBotVoiceLine(
+        initial,
+        "turn",
+        intro,
+        voiceEnabled,
+        setIsBotSpeaking,
+        setBotQuote
+      );
+    } else {
+      speakSpanish(intro, voiceEnabled);
+    }
   }
 
   async function toggleFullscreen() {
@@ -714,6 +825,9 @@ export default function HomePage() {
     if (currentPlayer.isBot) {
       return `${currentPlayer.name} está pensando...`;
     }
+    if (isMultiplayerRoom && !isHumanTurn) {
+      return `Turno de ${currentPlayer.name} — esperando su jugada...`;
+    }
     if (gameState.phase === "setup") {
       return gameState.setupStep?.expecting === "settlement"
         ? "Coloca tu poblado inicial"
@@ -737,7 +851,14 @@ export default function HomePage() {
     if (buildMode === "city")
       return "Elige uno de tus poblados para mejorarlo a ciudad";
     return "¿Qué vas a construir?";
-  }, [gameState, currentPlayer, pendingHumanDiscard, buildMode]);
+  }, [
+    gameState,
+    currentPlayer,
+    pendingHumanDiscard,
+    buildMode,
+    isMultiplayerRoom,
+    isHumanTurn,
+  ]);
 
   const discardSelectedCount = totalResources(discardHand);
 
@@ -812,7 +933,7 @@ export default function HomePage() {
           }
           validEdges={interactionMode === "road" ? validPlacements.edges : []}
           onVertexClick={(vertexId) => {
-            if (!currentPlayer) return;
+            if (!currentPlayer || !isHumanTurn) return;
             if (interactionMode === "city") {
               dispatchSafe({
                 type: "BUILD_CITY",
@@ -830,7 +951,7 @@ export default function HomePage() {
             }
           }}
           onEdgeClick={(edgeId) => {
-            if (!currentPlayer) return;
+            if (!currentPlayer || !isHumanTurn) return;
             dispatchSafe({
               type: "BUILD_ROAD",
               playerId: currentPlayer.id,
@@ -839,7 +960,7 @@ export default function HomePage() {
             setBuildMode(null);
           }}
           onHexClick={(hexId) => {
-            if (!currentPlayer) return;
+            if (!currentPlayer || !isHumanTurn) return;
             dispatchSafe({
               type: "MOVE_ROBBER",
               playerId: currentPlayer.id,
@@ -1340,12 +1461,18 @@ export default function HomePage() {
               setActivePanel((p) => (p === "voice" ? null : "voice"))
             }
             className={cn(
-              "flex w-[62px] flex-col items-center justify-center gap-1 rounded-2xl border-2 py-2.5 text-[#FAF2E1] shadow-[0_10px_24px_rgba(8,4,1,0.5)] backdrop-blur-sm transition",
+              "relative flex w-[62px] flex-col items-center justify-center gap-1 rounded-2xl border-2 py-2.5 text-[#FAF2E1] shadow-[0_10px_24px_rgba(8,4,1,0.5)] backdrop-blur-sm transition",
               activePanel === "voice"
                 ? "border-[#7DD3FC] bg-[#1E3548]/95"
                 : "border-[#7D5A36]/85 bg-[#24160D]/90 hover:bg-[#342013]"
             )}
           >
+            {isBotSpeaking && (
+              <span
+                aria-label="Rival hablando vía ElevenLabs"
+                className="absolute right-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-[#34D399]"
+              />
+            )}
             {voiceEnabled ? (
               <Volume2 className="h-5 w-5 text-[#7DD3FC]" />
             ) : (
@@ -1389,9 +1516,16 @@ export default function HomePage() {
                     <div className="text-xs font-extrabold text-[#1E3548]">
                       {botPlayer?.name ?? botAvatar.name}
                     </div>
-                    <Badge variant="ocean" className="mt-0.5 py-0 text-[9px]">
-                      Voz IA · ElevenLabs
-                    </Badge>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <Badge variant="ocean" className="py-0 text-[9px]">
+                        Voz IA · ElevenLabs
+                      </Badge>
+                      {isBotSpeaking && (
+                        <span className="text-[10px] font-bold text-[#1C5C36]">
+                          Hablando vía ElevenLabs...
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
@@ -1422,6 +1556,25 @@ export default function HomePage() {
               <p className="rounded-xl border border-[#CFE3EE] bg-white px-3 py-2 text-xs italic leading-relaxed">
                 &ldquo;{botQuote}&rdquo;
               </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="mt-2.5 h-7 w-full text-[11px]"
+                onClick={() =>
+                  void playBotVoiceLine(
+                    gameState,
+                    "turn",
+                    botQuote,
+                    true,
+                    setIsBotSpeaking,
+                    setBotQuote
+                  )
+                }
+              >
+                <Volume2 className="h-3.5 w-3.5 text-[#1E56B0]" />
+                Probar voz IA
+              </Button>
             </div>
           );
         })()}
@@ -1465,7 +1618,7 @@ export default function HomePage() {
           </div>
         )}
 
-        {showTradeModal && currentPlayer && (
+        {showTradeModal && currentPlayer && isHumanTurn && (
           <TradeModal
             state={gameState}
             playerId={currentPlayer.id}
@@ -1517,7 +1670,8 @@ export default function HomePage() {
                       afterBot,
                       "trade_proposal",
                       botDecision.spanishLine,
-                      voiceEnabled
+                      voiceEnabled,
+                      setIsBotSpeaking
                     );
                   }
                 } catch {
@@ -1533,6 +1687,7 @@ export default function HomePage() {
             state={gameState}
             playerAvatars={playerAvatars}
             matchPda={matchMeta?.matchPda}
+            roomCode={matchMeta?.roomCode}
             stakeLamports={matchMeta?.stakeLamports}
             onAdmireIsland={() => setIsAdmiringIsland(true)}
             onPlayAgain={() => {

@@ -9,8 +9,224 @@
  *    jugadas por broadcast del canal de la sala; el host las valida y aplica.
  */
 
-import type { GameState } from "@/game/types";
-import { getSupabaseClient } from "@/lib/supabase";
+import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import type { GameState, RealtimeGameEvent } from "@/game/types";
+import { getSupabaseClient, isValidRealtimeGameEvent } from "@/lib/supabase";
+
+export const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
+
+let dbChannelSeq = 0;
+
+export interface RoomSyncHandlers {
+  onState?: (state: GameState) => void;
+  onEvent?: (event: { event_type: string; actor_wallet: string }) => void;
+  onStatus?: (status: string) => void;
+  onGameAction?: (event: RealtimeGameEvent) => void;
+}
+
+interface RoomSyncEntry {
+  channel: RealtimeChannel;
+  ready: Promise<void>;
+  subscribers: Set<RoomSyncHandlers>;
+  pendingSends: number;
+  teardownTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const syncEntries = new Map<string, RoomSyncEntry>();
+
+export function resetSyncEntriesForTest(): void {
+  for (const entry of syncEntries.values()) {
+    if (entry.teardownTimer) {
+      clearTimeout(entry.teardownTimer);
+      entry.teardownTimer = null;
+    }
+    entry.subscribers.clear();
+  }
+  syncEntries.clear();
+  dbChannelSeq = 0;
+}
+
+export function normalizeRoomCodeInput(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6);
+}
+
+export function isValidRoomCodeInput(raw: string): boolean {
+  return ROOM_CODE_PATTERN.test(raw.trim().toUpperCase());
+}
+
+export function isLocalPlayersTurn(params: {
+  gameState: GameState | null;
+  humanPlayerId: string | null;
+  isMultiplayerRoom: boolean;
+}): boolean {
+  if (!params.gameState) {
+    return false;
+  }
+  const current = params.gameState.players[params.gameState.currentPlayerIndex];
+  if (!current || current.isBot) {
+    return false;
+  }
+  if (!params.isMultiplayerRoom) {
+    return true;
+  }
+  return Boolean(params.humanPlayerId && current.id === params.humanPlayerId);
+}
+
+function unwrapBroadcastPayload<T>(msg: unknown): T | undefined {
+  if (msg && typeof msg === "object" && "payload" in msg) {
+    return (msg as { payload?: T }).payload;
+  }
+  return msg as T | undefined;
+}
+
+function acquireSyncEntry(
+  client: SupabaseClient,
+  normalizedCode: string
+): RoomSyncEntry {
+  const existing = syncEntries.get(normalizedCode);
+  if (existing) {
+    if (existing.teardownTimer) {
+      clearTimeout(existing.teardownTimer);
+      existing.teardownTimer = null;
+    }
+    return existing;
+  }
+
+  // Canal dedicado exclusivamente a Broadcast (nunca adjunta postgres_changes)
+  const channel = client.channel(`room-sync:${normalizedCode}`, {
+    config: { broadcast: { self: false } },
+  });
+
+  const subscribers = new Set<RoomSyncHandlers>();
+
+  channel.on("broadcast", { event: "state_sync" }, (msg: unknown) => {
+    const payload = unwrapBroadcastPayload<{
+      state_json?: GameState;
+      status?: string;
+    }>(msg);
+    if (!payload) return;
+    for (const handlers of subscribers) {
+      if (payload.state_json) handlers.onState?.(payload.state_json);
+      if (payload.status) handlers.onStatus?.(payload.status);
+    }
+  });
+
+  channel.on("broadcast", { event: "player_joined" }, (msg: unknown) => {
+    const payload = unwrapBroadcastPayload<{
+      event_type?: string;
+      actor_wallet?: string;
+    }>(msg);
+    if (!payload?.event_type || !payload?.actor_wallet) return;
+    for (const handlers of subscribers) {
+      handlers.onEvent?.({
+        event_type: payload.event_type,
+        actor_wallet: payload.actor_wallet,
+      });
+    }
+  });
+
+  channel.on("broadcast", { event: "game_action" }, (msg: unknown) => {
+    const payload = unwrapBroadcastPayload<unknown>(msg);
+    if (!isValidRealtimeGameEvent(payload)) return;
+    for (const handlers of subscribers) {
+      handlers.onGameAction?.(payload);
+    }
+  });
+
+  const ready = new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, 2000);
+    channel.subscribe((status) => {
+      if (
+        status === "SUBSCRIBED" ||
+        status === "CHANNEL_ERROR" ||
+        status === "TIMED_OUT" ||
+        status === "CLOSED"
+      ) {
+        finish();
+      }
+    });
+  });
+
+  const entry: RoomSyncEntry = {
+    channel,
+    ready,
+    subscribers,
+    pendingSends: 0,
+    teardownTimer: null,
+  };
+  syncEntries.set(normalizedCode, entry);
+  return entry;
+}
+
+function releaseSyncEntry(
+  client: SupabaseClient,
+  normalizedCode: string,
+  entry: RoomSyncEntry
+): void {
+  if (entry.subscribers.size > 0 || entry.pendingSends > 0) {
+    return;
+  }
+  if (entry.teardownTimer) {
+    return;
+  }
+  entry.teardownTimer = setTimeout(() => {
+    entry.teardownTimer = null;
+    if (
+      entry.subscribers.size === 0 &&
+      entry.pendingSends === 0 &&
+      syncEntries.get(normalizedCode) === entry
+    ) {
+      syncEntries.delete(normalizedCode);
+      if (typeof client.removeChannel === "function") {
+        void client.removeChannel(entry.channel);
+      }
+    }
+  }, 150);
+}
+
+async function broadcastRoomSyncEvent(
+  code: string,
+  event: "state_sync" | "player_joined" | "game_action",
+  payload: Record<string, unknown>
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return;
+
+  const entry = acquireSyncEntry(client, normalized);
+  entry.pendingSends += 1;
+  try {
+    await entry.ready;
+    await entry.channel.send({ type: "broadcast", event, payload });
+  } catch {
+    // Realtime broadcast is best-effort alongside REST persistence
+  } finally {
+    entry.pendingSends -= 1;
+    releaseSyncEntry(client, normalized, entry);
+  }
+}
+
+export async function broadcastGameAction(
+  code: string,
+  envelope: RealtimeGameEvent
+): Promise<void> {
+  await broadcastRoomSyncEvent(code, "game_action", {
+    ...envelope,
+    sentAt: envelope.sentAt ?? new Date().toISOString(),
+  });
+}
 
 export interface RoomInfo {
   code: string;
@@ -23,6 +239,100 @@ export interface RoomInfo {
   state_json: GameState | null;
   created_at?: string;
   updated_at: string;
+}
+
+export interface LeaderboardEntry {
+  wallet_address: string;
+  wins: number;
+  matches_played: number;
+  total_sol_won_lamports: number;
+}
+
+/** Carga el ranking de ganadores desde Supabase (/api/rooms?view=leaderboard). */
+export async function fetchLeaderboard(limit = 5): Promise<LeaderboardEntry[]> {
+  try {
+    const res = await fetch(
+      `/api/rooms?view=leaderboard&limit=${encodeURIComponent(String(limit))}`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as { leaderboard?: LeaderboardEntry[] };
+    return Array.isArray(data.leaderboard) ? data.leaderboard : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Registra el cierre de una partida y actualiza el Leaderboard de Supabase.
+ * Si no existe `roomCode` (ej. partida 1vBot sin sala previa), crea primero
+ * la sala y luego invoca `operation: "finish"`.
+ */
+export async function finishRoomMatch(params: {
+  roomCode?: string;
+  mode: "quick" | "classic";
+  maxPlayers: number;
+  hostWallet: string;
+  winnerWallet: string;
+  participantWallets: string[];
+  potLamports: number;
+  matchPda?: string | null;
+  txSignature?: string | null;
+  finalBoardHash?: string | null;
+  stateJson?: GameState | null;
+}): Promise<{ roomCode: string; leaderboard: LeaderboardEntry[] } | null> {
+  try {
+    const safePot = Math.max(0, Math.floor(params.potLamports));
+    let code =
+      typeof params.roomCode === "string" && params.roomCode.trim().length > 0
+        ? params.roomCode.trim().toUpperCase()
+        : null;
+
+    if (!code) {
+      const createRes = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hostWallet: params.hostWallet,
+          mode: params.mode,
+          maxPlayers: Math.max(1, Math.min(4, params.maxPlayers)),
+          stakeLamports: safePot,
+          matchPda: params.matchPda ?? null,
+          stateJson: params.stateJson ?? null,
+        }),
+      });
+      if (!createRes.ok) return null;
+      const created = (await createRes.json()) as { room?: RoomInfo };
+      if (!created.room?.code) return null;
+      code = created.room.code;
+    }
+
+    const finishRes = await fetch("/api/rooms", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        operation: "finish",
+        code,
+        winnerWallet: params.winnerWallet,
+        participantWallets: params.participantWallets,
+        potLamports: safePot,
+        txSignature: params.txSignature ?? null,
+        finalBoardHash: params.finalBoardHash ?? null,
+        stateJson: params.stateJson ?? null,
+      }),
+    });
+    if (!finishRes.ok) return null;
+    const finished = (await finishRes.json()) as {
+      leaderboard?: LeaderboardEntry[];
+    };
+    return {
+      roomCode: code,
+      leaderboard: Array.isArray(finished.leaderboard)
+        ? finished.leaderboard
+        : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Crea la sala en Supabase (host). */
@@ -74,20 +384,25 @@ export async function joinRoom(
   code: string,
   playerWallet: string
 ): Promise<RoomInfo> {
+  const normalizedCode = code.trim().toUpperCase();
   const res = await fetch("/api/rooms", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       operation: "join",
-      code,
+      code: normalizedCode,
       playerWallet,
-      hostWallet: (await fetchRoom(code))?.room.host_wallet ?? "",
+      hostWallet: (await fetchRoom(normalizedCode))?.room.host_wallet ?? "",
     }),
   });
   const data = (await res.json()) as { room?: RoomInfo; error?: string };
   if (!res.ok || !data.room) {
     throw new Error(data.error ?? "No se pudo unir a la sala.");
   }
+  void broadcastRoomSyncEvent(normalizedCode, "player_joined", {
+    event_type: "PLAYER_JOINED",
+    actor_wallet: playerWallet,
+  });
   return data.room;
 }
 
@@ -97,13 +412,18 @@ export async function syncRoomState(
   state: GameState,
   status?: string
 ): Promise<void> {
+  const normalizedCode = code.trim().toUpperCase();
+  void broadcastRoomSyncEvent(normalizedCode, "state_sync", {
+    state_json: state,
+    ...(status ? { status } : {}),
+  });
   try {
     const res = await fetch("/api/rooms", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         operation: "sync",
-        code,
+        code: normalizedCode,
         hostWallet: state.players[0]?.walletAddress ?? "",
         stateJson: state,
         ...(status ? { status } : {}),
@@ -122,32 +442,32 @@ export interface RoomStateSubscription {
 }
 
 /**
- * Suscripción en vivo a la sala (jugadores remotos):
- *  - cambios de rooms.state_json → nuevo estado del juego
- *  - inserts en match_events → eventos (p. ej. PLAYER_JOINED)
+ * Suscripción en vivo a la sala (jugadores remotos, host y eventos de unión):
+ *  - broadcast `room-sync:<CODE>` ref-counted para `state_sync`, `player_joined` y `game_action`
+ *  - canal aislado `room-db:<CODE>:<SEQ>` para `postgres_changes` sin colisiones tras `subscribe()`
  * Sin Supabase configurado → suscripción inerte (el juego sigue local).
  */
 export function subscribeRoomState(
   code: string,
-  handlers: {
-    onState?: (state: GameState) => void;
-    onEvent?: (event: { event_type: string; actor_wallet: string }) => void;
-    onStatus?: (status: string) => void;
-  }
+  handlers: RoomSyncHandlers
 ): RoomStateSubscription {
   const client = getSupabaseClient();
   if (!client) {
     return { unsubscribe: () => {} };
   }
-  const channel = client.channel(`room-state-${code}`);
+  const normalized = code.trim().toUpperCase();
+  const entry = acquireSyncEntry(client, normalized);
+  entry.subscribers.add(handlers);
 
-  channel.on(
+  const dbChannel = client.channel(`room-db:${normalized}:${++dbChannelSeq}`);
+
+  dbChannel.on(
     "postgres_changes" as never,
     {
       event: "UPDATE",
       schema: "public",
       table: "rooms",
-      filter: `code=eq.${code}`,
+      filter: `code=eq.${normalized}`,
     } as never,
     (payload: { new: RoomInfo }) => {
       const room = payload.new;
@@ -156,23 +476,28 @@ export function subscribeRoomState(
     }
   );
 
-  channel.on(
+  dbChannel.on(
     "postgres_changes" as never,
     {
       event: "INSERT",
       schema: "public",
       table: "match_events",
-      filter: `room_code=eq.${code}`,
+      filter: `room_code=eq.${normalized}`,
     } as never,
     (payload: { new: { event_type: string; actor_wallet: string } }) => {
       if (payload.new) handlers.onEvent?.(payload.new);
     }
   );
 
-  channel.subscribe();
+  dbChannel.subscribe();
+
   return {
     unsubscribe: () => {
-      void client.removeChannel(channel);
+      entry.subscribers.delete(handlers);
+      releaseSyncEntry(client, normalized, entry);
+      if (typeof client.removeChannel === "function") {
+        void client.removeChannel(dbChannel);
+      }
     },
   };
 }

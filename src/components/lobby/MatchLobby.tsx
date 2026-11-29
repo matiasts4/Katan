@@ -6,12 +6,14 @@ import {
   ArrowLeftRight,
   Coins,
   Cpu,
+  ExternalLink,
   Hexagon,
   Pencil,
   Play,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trophy,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -40,18 +42,25 @@ import {
   saveSelectedCharacterId,
   saveSelectedRivalId,
 } from "@/lib/avatars";
+import { CATAN_PROGRAM_ID } from "@/lib/catan";
 import {
   createMatchOnChain,
+  getExplorerAddressUrl,
   getProgramIdString,
   isProgramConfigured,
   joinMatchOnChain,
+  lamportsToSol,
   solToLamports,
   translateKatanSolanaError,
 } from "@/lib/solana";
 import {
   createRoom,
+  fetchLeaderboard,
   fetchRoom,
+  isValidRoomCodeInput,
   joinRoom,
+  normalizeRoomCodeInput,
+  type LeaderboardEntry,
 } from "@/lib/multiplayer";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +88,8 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   const [roomCodeInput, setRoomCodeInput] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
 
   const [customCharacters, setCustomCharacters] = useState<CharacterProfile[]>([]);
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>(
@@ -102,6 +113,20 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
     if (savedRival && fullRoster.some((c) => c.id === savedRival)) {
       setSelectedRivalId(savedRival);
     }
+  }, []);
+
+  async function refreshLeaderboard() {
+    setLoadingLeaderboard(true);
+    try {
+      const rows = await fetchLeaderboard(5);
+      setLeaderboard(rows);
+    } finally {
+      setLoadingLeaderboard(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshLeaderboard();
   }, []);
 
   const roster = useMemo(
@@ -268,9 +293,15 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
   /** FASE 3: un jugador remoto se une a la sala de un host. */
   async function handleJoinRoom() {
     setErrorMsg(null);
-    const code = roomCodeInput.trim().toUpperCase();
+    const code = normalizeRoomCodeInput(roomCodeInput);
     if (!code) {
       setErrorMsg("Escribe el código de sala que te compartió el anfitrión.");
+      return;
+    }
+    if (!isValidRoomCodeInput(code)) {
+      setErrorMsg(
+        "El código de sala debe tener exactamente 6 caracteres alfanuméricos (ej. KATAN1)."
+      );
       return;
     }
     if (!wallet.connected || !wallet.publicKey) {
@@ -323,7 +354,14 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
     // FASE 3: en modo multijugador también publicamos la sala (sin escrow)
     // para que otro navegador pueda unirse con el código.
     if (matchType === "multi" && wallet.publicKey) {
-      const code = roomCodeInput.trim().toUpperCase() || "KATAN1";
+      const trimmed = roomCodeInput.trim();
+      if (trimmed.length > 0 && !isValidRoomCodeInput(trimmed)) {
+        setErrorMsg(
+          "El código de sala debe tener exactamente 6 caracteres alfanuméricos (ej. KATAN1)."
+        );
+        return;
+      }
+      const code = trimmed ? normalizeRoomCodeInput(trimmed) : "KATAN1";
       try {
         await createRoom({
           code,
@@ -385,7 +423,7 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
                 Estado del Contrato
               </div>
               {contractReady ? (
-                <div className="mt-1 flex items-center gap-1.5 text-xs font-bold text-[#1C5C36]">
+                <div className="mt-1 flex items-center justify-end gap-1.5 text-xs font-bold text-[#1C5C36]">
                   <ShieldCheck className="h-4 w-4" />
                   Devnet Listo ({programId.slice(0, 6)}...{programId.slice(-4)})
                 </div>
@@ -394,6 +432,37 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
                   Modo Demo Local (pendiente deploy en beta.solpg.io)
                 </div>
               )}
+              <div className="mt-2 flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[10px] font-bold text-[#4B3422]">
+                {contractReady && (
+                  <a
+                    href={getExplorerAddressUrl(programId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 underline decoration-[#C97A16] underline-offset-2 hover:text-[#1C5C36]"
+                  >
+                    Escrow (katan)
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                )}
+                <a
+                  href={getExplorerAddressUrl(CATAN_PROGRAM_ID.toBase58())}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 underline decoration-[#C97A16] underline-offset-2 hover:text-[#1C5C36]"
+                >
+                  Tokens SPL (catan_game)
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+                <a
+                  href="https://faucet.solana.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 underline decoration-[#1E56B0] underline-offset-2 hover:text-[#1E56B0]"
+                >
+                  Faucet Devnet
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -703,9 +772,11 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
                 <input
                   type="text"
                   value={roomCodeInput}
-                  onChange={(e) => setRoomCodeInput(e.target.value)}
+                  onChange={(e) =>
+                    setRoomCodeInput(normalizeRoomCodeInput(e.target.value))
+                  }
                   placeholder="Ej. KATAN1"
-                  maxLength={8}
+                  maxLength={6}
                   className="w-full rounded-lg border border-[#C9AF86] bg-[#FFFDF7] px-3 py-2 text-sm font-semibold uppercase text-[#23150D] placeholder:text-[#A48A6D] focus:border-[#236B42] focus:outline-none"
                 />
               </div>
@@ -778,6 +849,76 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
           .
         </p>
       )}
+
+      {/* Supabase Devnet Leaderboard */}
+      <Card
+        data-testid="lobby-leaderboard-card"
+        className="mt-6 border-2 border-[#D2B68A]"
+      >
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Trophy className="h-4 w-4 text-[#C97A16]" />
+                Top Ganadores en Devnet (Supabase)
+              </CardTitle>
+              <CardDescription>
+                Historial persistido de victorias y pozos liquidados on-chain.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={loadingLeaderboard}
+              onClick={() => void refreshLeaderboard()}
+              className="h-8 px-2.5 text-xs"
+            >
+              <RefreshCw
+                className={cn(
+                  "h-3.5 w-3.5",
+                  loadingLeaderboard && "animate-spin"
+                )}
+              />
+              Actualizar
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {leaderboard.length === 0 ? (
+            <p className="rounded-xl border border-[#DFC9A4] bg-[#F5E8CE]/70 px-3.5 py-2.5 text-xs font-medium text-[#614732]">
+              {loadingLeaderboard
+                ? "Cargando ranking desde Supabase..."
+                : "Todavía no hay victorias registradas. Completa una partida y liquida/guarda el resultado para estrenar el ranking."}
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {leaderboard.map((entry, idx) => (
+                <div
+                  key={entry.wallet_address}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#DFC9A4] bg-[#FBF1DA] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-bold text-[#23150D]">
+                      <span className="text-[#C97A16]">#{idx + 1}</span>
+                      <span className="truncate font-mono">
+                        {entry.wallet_address.slice(0, 4)}...
+                        {entry.wallet_address.slice(-4)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-medium text-[#614732]">
+                      {entry.wins} victorias · {entry.matches_played} partidas
+                    </div>
+                  </div>
+                  <Badge variant="gold" className="shrink-0">
+                    {lamportsToSol(entry.total_sol_won_lamports)} SOL
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

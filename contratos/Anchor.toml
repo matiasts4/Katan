@@ -5,7 +5,7 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-catan_game = "Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS"
+catan_game = "7auM1HgjALeew8sG7bgq4Gs2jrJHCb8XXBPHaPxjzSnK"
 
 [programs.localnet]
 catan_game = "7auM1HgjALeew8sG7bgq4Gs2jrJHCb8XXBPHaPxjzSnK"

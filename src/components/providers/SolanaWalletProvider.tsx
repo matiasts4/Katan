@@ -57,6 +57,13 @@ if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
     win.solana = mock as never;
     win.phantom = { solana: mock as never, isPhantom: true };
     win.isPhantomInstalled = true;
+    try {
+      if (!window.localStorage.getItem("walletName")) {
+        window.localStorage.setItem("walletName", JSON.stringify("Phantom"));
+      }
+    } catch {
+      // ignore storage restrictions
+    }
   }
 }
 // ---------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import { Connection, PublicKey, SystemProgram } from "@solana/web3.js";
 import { Buffer } from "buffer";
 import BN from "bn.js";
 import catanIdl from "@/idl/catan_game.json";
-import type { Resource, ResourceHand } from "@/game/types";
+import { ALL_RESOURCES, type Resource, type ResourceHand } from "@/game/types";
 
 // ---------------------------------------------------------------------------
 // Constantes y PDAs
@@ -86,7 +86,7 @@ export function toCatanWallet(wallet: WalletContextState): CatanWallet {
   };
 }
 
-function getCatanProgram(
+export function getCatanProgram(
   connection: Connection,
   wallet: CatanWallet
 ): Program {
@@ -167,12 +167,29 @@ export async function readOnChainHand(
 // Instrucciones
 // ---------------------------------------------------------------------------
 
+/** Verifica si las 5 ATAs de recursos del jugador ya existen on-chain. */
+export async function arePlayerAtasInitialized(
+  connection: Connection,
+  wallet: PublicKey
+): Promise<boolean> {
+  const ataAddresses = ALL_RESOURCES.map((r) => ataFor(wallet, r));
+  const infos = await connection.getMultipleAccountsInfo(ataAddresses);
+  return (
+    infos.length === ALL_RESOURCES.length &&
+    infos.every((info) => info !== null)
+  );
+}
+
 /** Crea las 5 cuentas de recursos (ATAs) del jugador. Idempotente. */
 export async function ensureRegisteredOnChain(
   connection: Connection,
   wallet: WalletContextState
 ): Promise<boolean> {
   const anchorWallet = toCatanWallet(wallet);
+  if (await arePlayerAtasInitialized(connection, anchorWallet.publicKey)) {
+    return true;
+  }
+
   const program = getCatanProgram(connection, anchorWallet) as unknown as {
     methods: { registrarJugador(): { accounts(a: Record<string, PublicKey>): { rpc(): Promise<string> } } };
   };
@@ -197,16 +214,10 @@ export async function ensureRegisteredOnChain(
     await program.methods.registrarJugador().accounts(accounts).rpc();
     return true;
   } catch (err) {
-    // "already registered" o cuentas ya existentes → verificamos leyendo
-    const hand = await readOnChainHand(connection, anchorWallet.publicKey);
-    void hand;
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("already") || msg.includes("0x0") || msg.includes("exists")) {
+    if (await arePlayerAtasInitialized(connection, anchorWallet.publicKey)) {
       return true;
     }
-    // ATA ya creada: el error típico es "instruction fallback" o similar;
-    // si la mano se puede leer, damos por bueno el registro.
-    return msg.length > 0; // registro ya existente en la práctica
+    throw err;
   }
 }
 
