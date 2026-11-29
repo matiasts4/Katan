@@ -190,13 +190,13 @@ Katan/                                 # Clean Git root (matiasts4/Katan)
 ### 3 Clean Views (Neutral Spanish Strategy Dark Theme)
 1. **Lobby & Escrow**: Select `Modo Rápido (7 Hex · 5 PV)` or `Modo Clásico (19 Hex · 10 PV)`, choose `Solo vs Bot IA (con Voz)` or `Multijugador (2–4)`, enter stake (`0.05` / `0.1 SOL` Devnet), click `"Crear Partida en Solana"` (`create_match`) or join by 6-char room code (`join_match`).
 2. **Tablero Hexagonal & Rival por Voz**: Centered responsive SVG hex board, resource hand dock, build buttons with live cost indicators, dice roll button, ElevenLabs AI Rival voice banner with replay + transcript, and Trade Modal (`"Banco / Puerto"` or `"Trueque P2P sellado en Solana"`).
-3. **Liquidación & Historial**: Triggered upon reaching `5 VP` (Quick) or `10 VP` (Classic); computes `final_board_hash`, signs `finish_match` once, shows automatic SOL pot transfer on Solana Explorer (`?cluster=devnet`), and updates the leaderboard.
+3. **Liquidación & Historial**: Triggered upon reaching `5 VP` (Quick) or `10 VP` (Classic); computes `final_board_hash`, signs `finish_match` once, shows the SOL pot transfer on Solana Explorer (`?cluster=devnet`), and updates the leaderboard only for verified multiplayer escrows (solo vs bot settles or refunds without ranking).
 
 ### Rubric Summary & `2:35` Demo Storyboard
-- **Why Solana**: Trustless SOL match escrow + immutable on-chain trade seals (`TradeOffer`) + automatic winner pot payout verified by `final_board_hash` without needing 40 signatures per match.
+- **Why Solana**: On-chain SOL match escrow + immutable on-chain trade seals (`TradeOffer`) + host-settled winner payout recorded with `final_board_hash`, without needing 40 signatures per match (see the README trust model for what is not trustless yet).
 - **Zero-Friction Testability**: Quick `1vBot` 5-VP mode lets a single judge with 1 Devnet Phantom wallet play, hear the ElevenLabs AI rival negotiate, seal a trade on-chain, win, and see the SOL payout in under 90 seconds.
 - **2:35 Demo Storyboard**:
-  1. `0:00 – 0:25`: Hook — strategy board games + trustless Solana escrow without tedious per-turn popups.
+  1. `0:00 – 0:25`: Hook — strategy board games + on-chain Solana escrow without tedious per-turn popups.
   2. `0:25 – 0:55`: Create `Modo Rápido (7 Hex · 5 PV)` match (`0.05 SOL` Devnet) + show `MatchEscrow` PDA on Explorer.
   3. `0:55 – 1:40`: Place settlements/roads on SVG hex board, roll dice, hear ElevenLabs AI rival propose a trade by voice, accept & seal `TradeOffer` on Solana.
   4. `1:40 – 2:15`: Reach 5 VP, trigger `finish_match`, show automatic Devnet SOL payout + `final_board_hash` on Solana Explorer.

@@ -29,6 +29,7 @@ function preguntaOculta(pregunta) {
       if (ch === "\n" || ch === "\r" || ch === "\u0004") {
         process.stdin.removeListener("data", alDato);
         if (eraRaw) process.stdin.setRawMode(false);
+        process.stdin.pause(); // let the script exit after reading the key
         process.stdout.write("\n");
         resolve(input.trim());
       } else if (ch === "\u0003") {

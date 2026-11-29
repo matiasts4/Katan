@@ -79,6 +79,7 @@ import type { RealtimeGameEvent } from "@/game/types";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { fetchMatchEscrow, getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
 import { canAssignGuestWallet } from "@/lib/guestSeat";
+import { shouldSpeakBotAction } from "@/lib/botVoicePolicy";
 import { cn } from "@/lib/utils";
 
 function speakSpanish(text: string, enabled: boolean) {
@@ -570,13 +571,15 @@ export default function HomePage() {
                 decision.action.type === "STEAL_RESOURCE"
               ? "robber"
               : "turn";
-          void playBotVoiceLine(
-            next,
-            voiceEvent,
-            decision.spanishLine,
-            voiceEnabled,
-            setIsBotSpeaking
-          );
+          if (shouldSpeakBotAction(decision.action.type, next.phase)) {
+            void playBotVoiceLine(
+              next,
+              voiceEvent,
+              decision.spanishLine,
+              voiceEnabled,
+              setIsBotSpeaking
+            );
+          }
         }
       } catch {
         // Fallback: never freeze turn on transient bot edge state
