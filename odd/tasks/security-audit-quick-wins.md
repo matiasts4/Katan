@@ -52,3 +52,9 @@ Out of scope (needs program redeploy or protocol redesign, tracked in the audit)
   > aplica los arreglos de la auditria en una rama nueva, siguiene openspec o odd como sea que fucnione esta nueva skill
   - Scope chosen from the audit's "Para la demo" list plus the low-cost hardening items; program-level fixes stay out because they require redeploying the Devnet programs the team marked as frozen.
   - Engram mirror (`odd/security-audit-quick-wins/tasks`): pending — this session has no Engram MCP tools and the `engram` binary is not on disk yet; this file is the authoritative copy.
+
+- **L2 (2026-11-28 — Close)**:
+  - Work-unit commits: `a2f1c13` (T1), `d3120c0` (T2), `3d442f5` (T3), `92db9b6` (T4). Final checks: `npm test` 19 files / 138 tests passed, `npm run typecheck` clean, `npm run build` OK, security headers observed with `curl -I` against `next start`.
+  - Running count: ~1,190 authored changed lines (17 files, mostly tests) vs. the ~450 forecast; T3 grew with the route tests and the rewritten ranking fixture. Under `ask-on-risk`, the chain strategy (`stacked-to-main` or `feature-branch-chain`) is asked only when publishing; nothing is pushed.
+  - Not verified: RLS SQL against a real Supabase project, `loadMatchEscrow` against live Devnet RPC, and the hidden-input fix in an interactive terminal.
+  - Behavior changes for the team: solo-vs-bot and local-demo matches no longer rank; the client `voiceId` is ignored; `GET /api/rooms` listings no longer include `state_json`; the server needs `SUPABASE_SERVICE_ROLE_KEY` to persist.
