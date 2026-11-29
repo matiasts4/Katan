@@ -13,6 +13,16 @@ import {
   type TradeEvaluation,
   type TradeProposal,
 } from "@/game/types";
+import {
+  botVoiceRateLimiter,
+  capTranscript,
+  exceedsGameStateLimits,
+  getClientIp,
+} from "@/lib/botVoiceGuards";
+import {
+  normalizeBotVoiceState,
+  normalizeBotVoiceTrade,
+} from "@/lib/botVoiceState";
 
 export const dynamic = "force-dynamic";
 
@@ -52,29 +62,27 @@ function isValidGameState(value: unknown): value is GameState {
   return true;
 }
 
-function isValidTradeProposal(value: unknown): value is TradeProposal {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  if (typeof value.proposerId !== "string" || value.proposerId.trim().length === 0) {
-    return false;
-  }
-  if (!isPlainObject(value.give) || !isPlainObject(value.receive)) {
-    return false;
-  }
-  if (
-    value.id !== undefined &&
-    typeof value.id !== "string"
-  ) {
-    return false;
-  }
-  return true;
-}
+const MAX_BOT_VOICE_BODY_BYTES = 512 * 1024;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const rate = botVoiceRateLimiter.check(getClientIp(request.headers));
+  if (!rate.allowed) {
+    const limited = jsonError(
+      "Too many voice requests. Try again in a moment.",
+      429,
+    );
+    limited.headers.set("Retry-After", String(rate.retryAfterSeconds));
+    return limited;
+  }
+
+  const bodyText = await request.text();
+  if (Buffer.byteLength(bodyText, "utf8") > MAX_BOT_VOICE_BODY_BYTES) {
+    return jsonError("Request body exceeds the 512 KB limit.", 413);
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(bodyText);
   } catch {
     return jsonError("Invalid JSON request body.", 400);
   }
@@ -98,6 +106,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   if (
+    exceedsGameStateLimits(
+      rawBody.gameState as unknown as {
+        players: unknown[];
+        board: Record<string, unknown>;
+      },
+    )
+  ) {
+    return jsonError(
+      "gameState exceeds the supported size (max 4 players and 19 hexes).",
+      400,
+    );
+  }
+
+  if (
     rawBody.botPlayerId !== undefined &&
     rawBody.botPlayerId !== null &&
     typeof rawBody.botPlayerId !== "string"
@@ -113,15 +135,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError("voiceId must be a string when provided.", 400);
   }
 
-  if (
-    rawBody.proposedTrade !== undefined &&
-    rawBody.proposedTrade !== null &&
-    !isValidTradeProposal(rawBody.proposedTrade)
-  ) {
-    return jsonError(
-      "proposedTrade must be a valid TradeProposal object.",
-      400,
-    );
+  // Everything the bot reads can be spoken aloud or drive the road search, so
+  // the state is rebuilt from validated parts instead of being trusted.
+  const normalized = normalizeBotVoiceState(rawBody.gameState);
+  if (!normalized.ok) {
+    return jsonError(`Invalid gameState: ${normalized.error}`, 400);
+  }
+  const gameState: GameState = normalized.state;
+
+  let clientTrade: TradeProposal | undefined;
+  if (rawBody.proposedTrade !== undefined && rawBody.proposedTrade !== null) {
+    const trade = normalizeBotVoiceTrade(rawBody.proposedTrade, gameState);
+    if (!trade.ok) {
+      return jsonError(`Invalid proposedTrade: ${trade.error}`, 400);
+    }
+    clientTrade = trade.trade;
   }
 
   if (
@@ -136,8 +164,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     typeof rawBody.spokenText === "string"
       ? rawBody.spokenText.trim().slice(0, MAX_SPOKEN_TEXT_LENGTH)
       : "";
-
-  const gameState = rawBody.gameState;
   const eventType = rawBody.eventType;
 
   const requestedBotId =
@@ -162,11 +188,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let tradeEvaluation: TradeEvaluation | undefined;
 
   if (eventType === "trade_proposal") {
-    const proposedTrade = isValidTradeProposal(rawBody.proposedTrade)
-      ? rawBody.proposedTrade
-      : isValidTradeProposal(gameState.activeTradeOffer)
-        ? gameState.activeTradeOffer
-        : undefined;
+    const proposedTrade = clientTrade ?? gameState.activeTradeOffer ?? undefined;
 
     if (proposedTrade) {
       tradeEvaluation = evaluateTradeOffer(gameState, botPlayerId, proposedTrade);
@@ -220,13 +242,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
+  transcript = capTranscript(transcript);
+
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-  const requestedVoiceId =
-    typeof rawBody.voiceId === "string" ? rawBody.voiceId.trim() : "";
+  // The voice is server-owned: a client-supplied voiceId is accepted for
+  // backwards compatibility but ignored, so callers cannot pick private voices.
   const voiceId =
-    requestedVoiceId ||
-    process.env.ELEVENLABS_VOICE_ID?.trim() ||
-    DEFAULT_ELEVENLABS_VOICE_ID;
+    process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_ELEVENLABS_VOICE_ID;
 
   let audioBase64: string | null = null;
   let fallbackUsed = true;

@@ -361,4 +361,46 @@ describe("Multiplayer turn gating & room code validation", () => {
       { url: "/api/rooms", method: "PATCH" },
     ]);
   });
+
+  it("finishRoomMatch retries transient verification failures and gives up on permanent ones (S6)", async () => {
+    const responses = [
+      { ok: false, status: 503, json: async () => ({ error: "rpc", code: "rpc_error" }) },
+      { ok: false, status: 409, json: async () => ({ error: "x", code: "not_finished" }) },
+      { ok: true, status: 200, json: async () => ({ leaderboard: [] }) },
+    ];
+    const transientFetch = vi.fn(async () => responses.shift());
+    vi.stubGlobal("fetch", transientFetch);
+
+    const recovered = await finishRoomMatch({
+      roomCode: "RETRY1",
+      mode: "quick",
+      maxPlayers: 2,
+      hostWallet: "W1",
+      winnerWallet: "W1",
+      participantWallets: ["W1", "W2"],
+      potLamports: 1,
+      retryDelaysMs: [0, 0, 0],
+    });
+    expect(recovered).toEqual({ roomCode: "RETRY1", leaderboard: [] });
+    expect(transientFetch).toHaveBeenCalledTimes(3);
+
+    const permanentFetch = vi.fn(async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: "x", code: "host_mismatch" }),
+    }));
+    vi.stubGlobal("fetch", permanentFetch);
+    const failed = await finishRoomMatch({
+      roomCode: "RETRY2",
+      mode: "quick",
+      maxPlayers: 2,
+      hostWallet: "W1",
+      winnerWallet: "W1",
+      participantWallets: ["W1"],
+      potLamports: 1,
+      retryDelaysMs: [0, 0, 0],
+    });
+    expect(failed).toBeNull();
+    expect(permanentFetch).toHaveBeenCalledTimes(1);
+  });
 });

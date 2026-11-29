@@ -77,7 +77,8 @@ import {
 } from "@/lib/multiplayer";
 import type { RealtimeGameEvent } from "@/game/types";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
-import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
+import { fetchMatchEscrow, getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
+import { canAssignGuestWallet } from "@/lib/guestSeat";
 import {
   botVoicePlayer,
   DEFAULT_BOT_VOICE_VOLUME,
@@ -559,21 +560,49 @@ export default function HomePage() {
     const code = matchMeta?.roomCode;
     if (!code || matchMeta.isRemote || !hasActiveMatch) return;
 
-    const assignGuestWallet = (actorWallet: string) => {
+    const matchPda = matchMeta?.matchPda;
+
+    // Wallets that joined the on-chain escrow, or null when there is none.
+    // Throws when the escrow cannot be read, so the seat stays unassigned.
+    const loadEscrowPlayers = async (): Promise<string[] | null> => {
+      if (!matchPda) return null;
+      const escrow = await fetchMatchEscrow(connection, wallet, matchPda);
+      if (!escrow) throw new Error("escrow unavailable");
+      const count = Number(escrow.playerCount ?? 0);
+      const players = (escrow.players as Array<{ toBase58(): string }>) ?? [];
+      return players.slice(0, count).map((p) => p.toBase58());
+    };
+
+    const assignGuestWallet = async (actorWallet: string): Promise<boolean> => {
       const current = gameStateRef.current;
-      if (!current || !actorWallet) return;
+      if (!current || !actorWallet) return false;
       const guest = current.players.find(
         (p) => p.id !== current.players[0]?.id && !p.isBot
       );
-      if (!guest || guest.walletAddress === actorWallet) return;
-      const players = current.players.map((p) =>
+      if (!guest) return false;
+      if (guest.walletAddress === actorWallet) return true;
+      let escrowPlayers: string[] | null;
+      try {
+        escrowPlayers = await loadEscrowPlayers();
+      } catch {
+        return false; // retried by the join poll
+      }
+      // The seat is bound once; later PLAYER_JOINED messages cannot take it.
+      const latest = gameStateRef.current;
+      const latestGuest = latest?.players.find((p) => p.id === guest.id);
+      if (!latest || !latestGuest) return false;
+      if (!canAssignGuestWallet(latestGuest.walletAddress, actorWallet, escrowPlayers)) {
+        return false;
+      }
+      const players = latest.players.map((p) =>
         p.id === guest.id ? { ...p, walletAddress: actorWallet } : p
       );
-      const next = { ...current, players };
+      const next = { ...latest, players };
       gameStateRef.current = next;
       setGameState(next);
       setMatchConfig((cfg) => (cfg ? { ...cfg, players } : cfg));
       void syncRoomState(code, next);
+      return true;
     };
 
     // Canal unificado Broadcast + Postgres Changes para jugadas remotas e ingreso
@@ -591,7 +620,7 @@ export default function HomePage() {
       },
       onEvent: (event) => {
         if (event.event_type === "PLAYER_JOINED") {
-          assignGuestWallet(event.actor_wallet);
+          void assignGuestWallet(event.actor_wallet);
         }
       },
     });
@@ -603,13 +632,12 @@ export default function HomePage() {
       );
       if (guest?.walletAddress) return true;
       const data = await fetchRoom(code);
-      const joined = data?.events
-        ?.slice()
-        .reverse()
-        .find((ev) => ev.event_type === "PLAYER_JOINED" && ev.actor_wallet);
-      if (joined) {
-        assignGuestWallet(joined.actor_wallet);
-        return true;
+      // Oldest first: the real guest joins before anyone replaying the code.
+      const joined = (data?.events ?? []).filter(
+        (ev) => ev.event_type === "PLAYER_JOINED" && ev.actor_wallet
+      );
+      for (const ev of joined) {
+        if (await assignGuestWallet(ev.actor_wallet)) return true;
       }
       return false;
     };
@@ -625,7 +653,8 @@ export default function HomePage() {
       clearInterval(pollTimer);
       dbSub.unsubscribe();
     };
-  }, [matchMeta?.roomCode, matchMeta?.isRemote, hasActiveMatch]);
+    // connection/wallet are read through the closure on each join attempt.
+  }, [matchMeta?.roomCode, matchMeta?.isRemote, matchMeta?.matchPda, hasActiveMatch]);
 
   // -------------------------------------------------------------------------
   // FASE 3 — REMOTO: el estado del juego llega desde Supabase en vivo

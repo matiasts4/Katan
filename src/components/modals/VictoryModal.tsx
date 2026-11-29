@@ -21,6 +21,7 @@ import { GameState } from "@/game/types";
 import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
 import { computeDiceHistogram, computePlayerStandings } from "@/lib/matchStats";
 import { finishRoomMatch } from "@/lib/multiplayer";
+import { resolvePayoutRecipient } from "@/lib/payout";
 import {
   finishMatchOnChain,
   isProgramConfigured,
@@ -57,7 +58,10 @@ export function VictoryModal({
   const [settling, setSettling] = useState(false);
   const [explorerUrl, setExplorerUrl] = useState<string | null>(null);
   const [leaderboardSaved, setLeaderboardSaved] = useState(false);
+  const [rankingSkipped, setRankingSkipped] = useState(false);
   const [savingLeaderboard, setSavingLeaderboard] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [settleSignature, setSettleSignature] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showTable, setShowTable] = useState(false);
 
@@ -77,6 +81,11 @@ export function VictoryModal({
 
   if (!winner) return null;
 
+  const payout = resolvePayoutRecipient(
+    state,
+    wallet.publicKey?.toBase58() ?? null
+  );
+
   const canSettleOnChain =
     Boolean(matchPda) &&
     isProgramConfigured() &&
@@ -85,7 +94,13 @@ export function VictoryModal({
 
   async function persistMatchLeaderboard(txSignature?: string | null) {
     if (!winner) return null;
-    const winnerPubkey = winner.walletAddress || wallet.publicKey?.toBase58();
+    // The server re-reads the result from the on-chain escrow; this wallet is
+    // only the claim kept in the event log, so closing a room never depends on
+    // having a valid payout recipient.
+    const winnerPubkey =
+      payout.kind !== "blocked"
+        ? payout.wallet
+        : wallet.publicKey?.toBase58() || state.players[0]?.walletAddress || "";
     if (!winnerPubkey) return null;
     const hostWallet =
       state.players[0]?.walletAddress ||
@@ -117,6 +132,10 @@ export function VictoryModal({
       });
       if (saved) {
         setLeaderboardSaved(true);
+        setSaveFailed(false);
+        setRankingSkipped(Boolean(saved.leaderboardSkipped));
+      } else {
+        setSaveFailed(true);
       }
       return saved;
     } finally {
@@ -126,19 +145,22 @@ export function VictoryModal({
 
   async function handleFinishOnChain() {
     if (!matchPda || !boardHashBytes || !wallet.publicKey) return;
+    if (payout.kind === "blocked") {
+      setErrorMsg(payout.reason);
+      return;
+    }
     setErrorMsg(null);
     setSettling(true);
     try {
-      const winnerPubkey =
-        winner?.walletAddress || wallet.publicKey.toBase58();
       const res = await finishMatchOnChain({
         connection,
         wallet,
         matchPda,
-        winnerPubkey,
+        winnerPubkey: payout.wallet,
         finalBoardHash: boardHashBytes,
       });
       setExplorerUrl(res.explorerUrl);
+      setSettleSignature(res.signature);
       await persistMatchLeaderboard(res.signature);
     } catch (err) {
       setErrorMsg(translateKatanSolanaError(err));
@@ -443,26 +465,57 @@ export function VictoryModal({
               </Button>
             ) : (
               canSettleOnChain && (
-                <Button
-                  type="button"
-                  variant="gold"
-                  size="lg"
-                  className="w-full"
-                  disabled={settling}
-                  onClick={handleFinishOnChain}
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  {settling
-                    ? "Liquidando Pozo en Solana..."
-                    : "Liquidar Pozo al Ganador en Solana Devnet"}
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="gold"
+                    size="lg"
+                    className="w-full"
+                    disabled={settling || payout.kind === "blocked"}
+                    onClick={handleFinishOnChain}
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    {settling
+                      ? "Liquidando Pozo en Solana..."
+                      : payout.kind === "refund"
+                        ? "Recuperar apuesta (ganó el bot) en Solana Devnet"
+                        : "Liquidar Pozo al Ganador en Solana Devnet"}
+                  </Button>
+                  {payout.kind === "blocked" && (
+                    <p className="text-center text-[11px] font-medium text-[#921D1A]">
+                      {payout.reason}
+                    </p>
+                  )}
+                </>
               )
+            )}
+
+            {saveFailed && !leaderboardSaved && (
+              <div className="rounded-lg border border-[#E3A09E] bg-[#FBE6E5] p-3 text-xs font-medium text-[#921D1A]">
+                {explorerUrl
+                  ? "La liquidación en Solana quedó hecha, pero no se pudo registrar el resultado. Reintenta en unos segundos."
+                  : "No se pudo registrar la partida. Reintenta en unos segundos."}
+              </div>
             )}
 
             {leaderboardSaved ? (
               <div className="rounded-lg border border-[#A5D3B3] bg-[#E5F4EA] px-3 py-2 text-center text-xs font-bold text-[#1C5C36]">
-                Resultado guardado en el Ranking Devnet (Supabase) ✅
+                {rankingSkipped
+                  ? "Partida cerrada. Solo las partidas multijugador liquidadas en Solana suman al Ranking."
+                  : "Resultado verificado on-chain y guardado en el Ranking Devnet ✅"}
               </div>
+            ) : explorerUrl && saveFailed ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                disabled={savingLeaderboard}
+                onClick={() => void persistMatchLeaderboard(settleSignature)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {savingLeaderboard ? "Registrando..." : "Reintentar registro"}
+              </Button>
             ) : (
               !canSettleOnChain &&
               wallet.publicKey && (
@@ -477,7 +530,7 @@ export function VictoryModal({
                   <Trophy className="h-3.5 w-3.5 text-[#C97A16]" />
                   {savingLeaderboard
                     ? "Guardando en Ranking..."
-                    : "Guardar victoria en Ranking Supabase"}
+                    : "Registrar partida en Supabase"}
                 </Button>
               )
             )}

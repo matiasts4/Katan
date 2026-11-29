@@ -3,18 +3,25 @@ import type { GameMode, GameState } from "@/game/types";
 import {
   appendMatchEvent,
   createRoomRecord,
+  deleteClosedRoom,
   getLeaderboard,
   getRoomByCode,
   isRoomStatus,
   listMatchEvents,
   listRooms,
   normalizeRoomCode,
-  recordMatchResult,
+  recordRankedMatch,
   RoomConflictError,
   updateRoomRecord,
+  type LeaderboardRecord,
   type RoomRecord,
   type UpdateRoomPatch,
 } from "@/lib/supabase";
+import {
+  checkFinishedEscrow,
+  loadMatchEscrow,
+  type MatchEscrowSnapshot,
+} from "@/lib/matchVerification";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +34,37 @@ function jsonError(error: string, status: number): NextResponse {
   return NextResponse.json({ error }, { status });
 }
 
+/** Error with a machine-readable `code` so clients can decide whether to retry. */
+function jsonErrorWithCode(
+  error: string,
+  status: number,
+  code: string,
+): NextResponse {
+  return NextResponse.json({ error, code }, { status });
+}
+
+const MATCH_PDA_IMMUTABLE =
+  "matchPda can only be set when the room is created.";
+
 function isPlainObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const MAX_BODY_BYTES = 512 * 1024;
+const MAX_EVENT_PAYLOAD_BYTES = 16 * 1024;
+const MAX_SHORT_STRING = 64;
+/** Wallets and labels that are stored and echoed back; base58 keys are ≤ 44. */
+const SHORT_STRING_FIELDS = [
+  "hostWallet",
+  "playerWallet",
+  "actorWallet",
+  "winnerWallet",
+  "eventType",
+  "matchPda",
+] as const;
+
+function jsonByteLength(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value ?? null), "utf8");
 }
 
 function isGameMode(value: unknown): value is GameMode {
@@ -66,11 +102,13 @@ function readOptionalNullableString(
   };
 }
 
+const MAX_STATE_JSON_BYTES = 256 * 1024;
+
 function readOptionalStateJson(
   value: unknown,
 ):
   | { ok: true; provided: boolean; value: GameState | null }
-  | { ok: false; error: string } {
+  | { ok: false; error: string; status: number } {
   if (value === undefined) {
     return { ok: true, provided: false, value: null };
   }
@@ -78,7 +116,14 @@ function readOptionalStateJson(
     return { ok: true, provided: true, value: null };
   }
   if (!isPlainObject(value)) {
-    return { ok: false, error: "stateJson must be an object or null." };
+    return { ok: false, error: "stateJson must be an object or null.", status: 400 };
+  }
+  if (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_STATE_JSON_BYTES) {
+    return {
+      ok: false,
+      error: "stateJson exceeds the 256 KB limit.",
+      status: 413,
+    };
   }
   return {
     ok: true,
@@ -90,11 +135,31 @@ function readOptionalStateJson(
 async function parseJsonObjectBody(
   request: NextRequest,
 ): Promise<{ ok: true; body: JsonObject } | { ok: false; response: NextResponse }> {
+  const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      response: jsonError("Request body exceeds the 512 KB limit.", 413),
+    };
+  }
+
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(text);
   } catch {
     return { ok: false, response: jsonError("Invalid JSON body.", 400) };
+  }
+
+  const tooLong = SHORT_STRING_FIELDS.find(
+    (field) =>
+      typeof (raw as JsonObject | null)?.[field] === "string" &&
+      ((raw as JsonObject)[field] as string).length > MAX_SHORT_STRING,
+  );
+  if (tooLong) {
+    return {
+      ok: false,
+      response: jsonError(`${tooLong} must be at most ${MAX_SHORT_STRING} characters.`, 400),
+    };
   }
 
   if (!isPlainObject(raw)) {
@@ -111,8 +176,16 @@ function handleRouteError(error: unknown, fallbackMessage: string): NextResponse
   if (error instanceof RoomConflictError) {
     return jsonError(error.message, 409);
   }
-  const message = error instanceof Error ? error.message : fallbackMessage;
-  return jsonError(message, 500);
+  // Internal messages (PostgREST, RPC) stay in server logs, never in responses.
+  console.error(`[api/rooms] ${fallbackMessage}`, error);
+  return jsonError(fallbackMessage, 500);
+}
+
+/** Room listings never expose game state (hands and hidden cards). */
+function toRoomSummary(room: RoomRecord): Omit<RoomRecord, "state_json"> {
+  const { state_json: _omitted, ...summary } = room;
+  void _omitted;
+  return summary;
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -159,11 +232,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         );
       }
       const rooms = await listRooms(rawStatus);
-      return NextResponse.json({ rooms }, { status: 200 });
+      return NextResponse.json(
+        { rooms: rooms.map(toRoomSummary) },
+        { status: 200 },
+      );
     }
 
     const rooms = await listRooms();
-    return NextResponse.json({ rooms }, { status: 200 });
+    return NextResponse.json(
+      { rooms: rooms.map(toRoomSummary) },
+      { status: 200 },
+    );
   } catch (error) {
     return handleRouteError(error, "Failed to load rooms.");
   }
@@ -217,7 +296,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   let requestedCode: string | undefined;
@@ -238,7 +317,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     if (requestedCode) {
       const existing = await getRoomByCode(requestedCode);
-      if (existing) {
+      // A closed room's code can be reused (demo codes like KATAN1); its old
+      // events go with it. Rankings live in ranked_matches, not in the room.
+      const reusable =
+        existing !== null &&
+        (existing.status === "finished" || existing.status === "cancelled") &&
+        (await deleteClosedRoom(requestedCode));
+      if (existing && !reusable) {
         return jsonError(`Room ${requestedCode} already exists.`, 409);
       }
     }
@@ -289,9 +374,8 @@ async function handleJoinOperation(
     );
   }
 
-  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
-  if (!matchPdaResult.ok) {
-    return jsonError(matchPdaResult.error, 400);
+  if (body.matchPda !== undefined) {
+    return jsonError(MATCH_PDA_IMMUTABLE, 400);
   }
 
   const txSigResult = readOptionalNullableString(
@@ -304,7 +388,7 @@ async function handleJoinOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   if (body.activate !== undefined && typeof body.activate !== "boolean") {
@@ -318,7 +402,6 @@ async function handleJoinOperation(
 
   const patch: UpdateRoomPatch = {
     status: nextStatus,
-    ...(matchPdaResult.provided ? { match_pda: matchPdaResult.value } : {}),
     ...(stateResult.provided ? { state_json: stateResult.value } : {}),
   };
 
@@ -343,9 +426,12 @@ async function handleSyncOperation(
   room: RoomRecord,
   body: JsonObject,
 ): Promise<NextResponse> {
-  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
-  if (!matchPdaResult.ok) {
-    return jsonError(matchPdaResult.error, 400);
+  if (room.status === "finished" || room.status === "cancelled") {
+    return jsonError(`Room ${room.code} is already '${room.status}'.`, 409);
+  }
+
+  if (body.matchPda !== undefined) {
+    return jsonError(MATCH_PDA_IMMUTABLE, 400);
   }
 
   const txSigResult = readOptionalNullableString(
@@ -358,7 +444,7 @@ async function handleSyncOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   if (body.status !== undefined && !isRoomStatus(body.status)) {
@@ -367,26 +453,33 @@ async function handleSyncOperation(
       400,
     );
   }
+  if (body.status === "finished") {
+    return jsonError(
+      "sync cannot finish a room; use the finish operation.",
+      400,
+    );
+  }
+
+  if (
+    jsonByteLength(body.payload) > MAX_EVENT_PAYLOAD_BYTES ||
+    jsonByteLength(body.action) > MAX_EVENT_PAYLOAD_BYTES
+  ) {
+    return jsonError("payload and action must be at most 16 KB each.", 400);
+  }
 
   const actorWallet = readNonEmptyString(body.actorWallet);
   const customEventType = readNonEmptyString(body.eventType);
   const hasEventToAppend =
     actorWallet !== null && (customEventType !== null || body.action !== undefined);
 
-  if (
-    !stateResult.provided &&
-    body.status === undefined &&
-    !matchPdaResult.provided &&
-    !hasEventToAppend
-  ) {
+  if (!stateResult.provided && body.status === undefined && !hasEventToAppend) {
     return jsonError(
-      "sync requires stateJson, status, matchPda, or actorWallet + eventType.",
+      "sync requires stateJson, status, or actorWallet + eventType.",
       400,
     );
   }
 
   const patch: UpdateRoomPatch = {
-    ...(matchPdaResult.provided ? { match_pda: matchPdaResult.value } : {}),
     ...(body.status !== undefined && isRoomStatus(body.status)
       ? { status: body.status }
       : {}),
@@ -419,15 +512,14 @@ async function handleFinishOperation(
   room: RoomRecord,
   body: JsonObject,
 ): Promise<NextResponse> {
-  const winnerWallet = readNonEmptyString(body.winnerWallet);
-  if (!winnerWallet) {
-    return jsonError("winnerWallet is required for finish operation.", 400);
-  }
+  // Only a claim kept in the event log; never trusted for the ranking.
+  const claimedWinnerWallet = readNonEmptyString(body.winnerWallet);
 
   if (room.status === "finished" || room.status === "cancelled") {
-    return jsonError(
+    return jsonErrorWithCode(
       `Room ${room.code} is already '${room.status}'.`,
       409,
+      "room_closed",
     );
   }
 
@@ -449,43 +541,63 @@ async function handleFinishOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
-  let participantWallets: string[];
-  if (body.participantWallets !== undefined) {
-    if (!Array.isArray(body.participantWallets)) {
-      return jsonError("participantWallets must be an array of strings.", 400);
+  // The client-supplied winnerWallet, participantWallets and potLamports are
+  // never trusted for the leaderboard: results come from the on-chain escrow.
+  let verified: MatchEscrowSnapshot | null = null;
+  let leaderboardSkipped:
+    | "no_onchain_match"
+    | "solo_match"
+    | "already_recorded"
+    | null = null;
+  let leaderboard: LeaderboardRecord[] | null = null;
+
+  if (!room.match_pda) {
+    leaderboardSkipped = "no_onchain_match";
+  } else {
+    const loaded = await loadMatchEscrow(room.match_pda);
+    if (!loaded.ok) {
+      const transient =
+        loaded.reason === "rpc_error" ||
+        loaded.reason === "program_not_configured";
+      return jsonErrorWithCode(
+        `Cannot verify the on-chain match for room ${room.code} (${loaded.reason}).`,
+        transient ? 503 : 409,
+        loaded.reason,
+      );
     }
-    const deduped = new Set<string>();
-    for (const item of body.participantWallets) {
-      const wallet = readNonEmptyString(item);
-      if (!wallet) {
-        return jsonError(
-          "participantWallets must contain only non-empty strings.",
-          400,
-        );
+    const check = checkFinishedEscrow(loaded.escrow, room.host_wallet);
+    if (!check.ok) {
+      return jsonErrorWithCode(
+        `On-chain match for room ${room.code} is not a settled match of this host (${check.reason}).`,
+        409,
+        check.reason,
+      );
+    }
+    if (loaded.escrow.playerCount < 2) {
+      leaderboardSkipped = "solo_match";
+    } else {
+      verified = loaded.escrow;
+      // Rank BEFORE closing the room: the ledger claim is atomic, so replays
+      // and concurrent requests can never count this escrow twice.
+      const outcome = await recordRankedMatch({
+        matchPda: room.match_pda,
+        roomCode: room.code,
+        winnerWallet: verified.winner,
+        participantWallets: verified.players,
+        potLamports: verified.stakeLamports * verified.playerCount,
+      });
+      if (outcome.status === "recorded") {
+        leaderboard = outcome.leaderboard;
+      } else if (outcome.roomCode === room.code) {
+        // Retry of this same room after a partial failure: idempotent.
+        leaderboard = await getLeaderboard();
+      } else {
+        leaderboardSkipped = "already_recorded";
       }
-      deduped.add(wallet);
     }
-    deduped.add(winnerWallet);
-    participantWallets = Array.from(deduped);
-  } else {
-    participantWallets = Array.from(new Set([room.host_wallet, winnerWallet]));
-  }
-
-  let potLamports: number;
-  if (body.potLamports !== undefined) {
-    if (
-      typeof body.potLamports !== "number" ||
-      !Number.isFinite(body.potLamports) ||
-      body.potLamports < 0
-    ) {
-      return jsonError("potLamports must be a non-negative number.", 400);
-    }
-    potLamports = Math.floor(body.potLamports);
-  } else {
-    potLamports = room.stake_lamports * participantWallets.length;
   }
 
   const patch: UpdateRoomPatch = {
@@ -497,25 +609,23 @@ async function handleFinishOperation(
 
   await appendMatchEvent({
     room_code: room.code,
-    actor_wallet: winnerWallet,
+    actor_wallet: verified?.winner ?? room.host_wallet,
     event_type: "MATCH_FINISHED",
     payload_json: {
-      winnerWallet,
+      claimedWinnerWallet,
+      verifiedWinnerWallet: verified?.winner ?? null,
       finalBoardHash: boardHashResult.value,
-      participantWallets,
-      potLamports,
+      leaderboardSkipped,
     },
     tx_signature: txSigResult.value,
   });
 
-  const leaderboard = await recordMatchResult({
-    winnerWallet,
-    participantWallets,
-    potLamports,
-  });
-
   return NextResponse.json(
-    { room: updatedRoom, leaderboard },
+    {
+      room: updatedRoom,
+      leaderboard,
+      ...(leaderboardSkipped ? { leaderboardSkipped } : {}),
+    },
     { status: 200 },
   );
 }
@@ -546,7 +656,7 @@ async function handleCancelOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   const actorWallet = readNonEmptyString(body.actorWallet) ?? room.host_wallet;

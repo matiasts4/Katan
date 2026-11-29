@@ -889,7 +889,7 @@ export function MatchLobby({ onStartMatch }: MatchLobbyProps) {
             <p className="rounded-xl border border-[#DFC9A4] bg-[#F5E8CE]/70 px-3.5 py-2.5 text-xs font-medium text-[#614732]">
               {loadingLeaderboard
                 ? "Cargando ranking desde Supabase..."
-                : "Todavía no hay victorias registradas. Completa una partida y liquida/guarda el resultado para estrenar el ranking."}
+                : "Todavía no hay victorias registradas. El ranking suma las partidas multijugador cuyo pozo se liquidó en Solana."}
             </p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
