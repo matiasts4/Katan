@@ -279,7 +279,12 @@ export async function finishRoomMatch(params: {
   txSignature?: string | null;
   finalBoardHash?: string | null;
   stateJson?: GameState | null;
-}): Promise<{ roomCode: string; leaderboard: LeaderboardEntry[] } | null> {
+}): Promise<{
+  roomCode: string;
+  leaderboard: LeaderboardEntry[];
+  /** Set when the server finished the room without ranking it (no verified PvP escrow). */
+  leaderboardSkipped?: string;
+} | null> {
   try {
     const safePot = Math.max(0, Math.floor(params.potLamports));
     let code =
@@ -322,13 +327,17 @@ export async function finishRoomMatch(params: {
     });
     if (!finishRes.ok) return null;
     const finished = (await finishRes.json()) as {
-      leaderboard?: LeaderboardEntry[];
+      leaderboard?: LeaderboardEntry[] | null;
+      leaderboardSkipped?: string | null;
     };
     return {
       roomCode: code,
       leaderboard: Array.isArray(finished.leaderboard)
         ? finished.leaderboard
         : [],
+      ...(typeof finished.leaderboardSkipped === "string"
+        ? { leaderboardSkipped: finished.leaderboardSkipped }
+        : {}),
     };
   } catch {
     return null;

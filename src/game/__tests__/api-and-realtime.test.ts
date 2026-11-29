@@ -4,6 +4,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as postBotVoice } from "@/app/api/bot-voice/route";
 import { botVoiceRateLimiter } from "@/lib/botVoiceGuards";
 import {
+  loadMatchEscrow,
+  type MatchEscrowSnapshot,
+} from "@/lib/matchVerification";
+
+vi.mock("@/lib/matchVerification", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/matchVerification")>();
+  return { ...actual, loadMatchEscrow: vi.fn() };
+});
+
+const loadMatchEscrowMock = vi.mocked(loadMatchEscrow);
+const onChainEscrows = new Map<string, MatchEscrowSnapshot>();
+
+function finishedEscrow(
+  host: string,
+  players: string[],
+  winner: string,
+  stakeLamports: number,
+): MatchEscrowSnapshot {
+  return {
+    host,
+    winner,
+    players,
+    playerCount: players.length,
+    stakeLamports,
+    status: 2,
+  };
+}
+import {
   GET as getRooms,
   PATCH as patchRooms,
   POST as postRooms,
@@ -114,6 +143,14 @@ describe("Katan API Routes & Supabase Realtime", () => {
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     resetMemoryRoomStore();
     botVoiceRateLimiter.reset();
+    onChainEscrows.clear();
+    loadMatchEscrowMock.mockReset();
+    loadMatchEscrowMock.mockImplementation(async (matchPda: string) => {
+      const escrow = onChainEscrows.get(matchPda);
+      return escrow
+        ? { ok: true as const, escrow }
+        : { ok: false as const, reason: "not_found" as const };
+    });
   });
 
   afterEach(() => {
@@ -645,6 +682,24 @@ describe("Katan API Routes & Supabase Realtime", () => {
     it("handles PATCH join, sync, finish (plus ranked leaderboard), and cancel operations", async () => {
       const sampleState = createPlayingGameState(42);
 
+      // S3: the leaderboard comes from the on-chain escrows, not the request body.
+      onChainEscrows.set(
+        "PdaGame01",
+        finishedEscrow("WalletAlpha", ["WalletAlpha", "WalletBeta"], "WalletBeta", 1_000_000),
+      );
+      onChainEscrows.set(
+        "PdaGame02",
+        finishedEscrow("WalletAlpha", ["WalletAlpha", "WalletGamma"], "WalletAlpha", 2_500_000),
+      );
+      onChainEscrows.set(
+        "PdaGame03",
+        finishedEscrow("WalletBeta", ["WalletBeta", "WalletGamma"], "WalletBeta", 500_000),
+      );
+      onChainEscrows.set(
+        "PdaGame04",
+        finishedEscrow("WalletDelta", ["WalletDelta", "WalletGamma"], "WalletDelta", 4_500_000),
+      );
+
       // Create Room 1 for join -> sync -> finish
       await postRooms(
         makeJsonNextRequest("/api/rooms", "POST", {
@@ -653,6 +708,7 @@ describe("Katan API Routes & Supabase Realtime", () => {
           mode: "quick",
           maxPlayers: 2,
           stakeLamports: 1_000_000,
+          matchPda: "PdaGame01",
         }),
       );
 
@@ -746,6 +802,7 @@ describe("Katan API Routes & Supabase Realtime", () => {
           mode: "quick",
           maxPlayers: 2,
           stakeLamports: 2_500_000,
+          matchPda: "PdaGame02",
         }),
       );
       await patchRooms(
@@ -768,6 +825,7 @@ describe("Katan API Routes & Supabase Realtime", () => {
           mode: "quick",
           maxPlayers: 2,
           stakeLamports: 500_000,
+          matchPda: "PdaGame03",
         }),
       );
       await patchRooms(
@@ -788,8 +846,9 @@ describe("Katan API Routes & Supabase Realtime", () => {
           code: "GAME04",
           hostWallet: "WalletDelta",
           mode: "quick",
-          maxPlayers: 1,
-          stakeLamports: 9_000_000,
+          maxPlayers: 2,
+          stakeLamports: 4_500_000,
+          matchPda: "PdaGame04",
         }),
       );
       await patchRooms(
@@ -797,7 +856,7 @@ describe("Katan API Routes & Supabase Realtime", () => {
           code: "GAME04",
           operation: "finish",
           winnerWallet: "WalletDelta",
-          participantWallets: ["WalletDelta"],
+          participantWallets: ["WalletDelta", "WalletGamma"],
           potLamports: 9_000_000,
           txSignature: "sig-finish-4",
           finalBoardHash: "d".repeat(64),
@@ -868,6 +927,115 @@ describe("Katan API Routes & Supabase Realtime", () => {
       expect(cancelEvent).toBeDefined();
       expect(cancelEvent?.tx_signature).toBe("sig-cancel-5");
       expect(cancelEvent?.payload_json.reason).toBe("Host left lobby");
+    });
+  });
+
+  describe("PATCH /api/rooms finish uses verified on-chain results (S3)", () => {
+    async function createRoom(code: string, body: Record<string, unknown>) {
+      const res = await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code,
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1_000_000,
+          ...body,
+        }),
+      );
+      expect(res.status).toBe(201);
+    }
+
+    function finish(code: string, body: Record<string, unknown> = {}) {
+      return patchRooms(
+        makeJsonNextRequest("/api/rooms", "PATCH", {
+          code,
+          operation: "finish",
+          winnerWallet: "Mallory",
+          participantWallets: ["Mallory"],
+          potLamports: 999_000_000_000,
+          ...body,
+        }),
+      );
+    }
+
+    async function leaderboard() {
+      const res = await getRooms(
+        makeGetNextRequest("/api/rooms?view=leaderboard"),
+      );
+      return ((await res.json()) as {
+        leaderboard: Array<{
+          wallet_address: string;
+          wins: number;
+          total_sol_won_lamports: number;
+        }>;
+      }).leaderboard;
+    }
+
+    it("ignores the client winner and pot, recording the escrow's winner instead", async () => {
+      onChainEscrows.set("PdaReal", finishedEscrow("Host", ["Host", "Guest"], "Guest", 1_000_000));
+      await createRoom("REAL01", { hostWallet: "Host", matchPda: "PdaReal" });
+
+      const res = await finish("REAL01");
+      expect(res.status).toBe(200);
+
+      const board = await leaderboard();
+      expect(board.find((e) => e.wallet_address === "Mallory")).toBeUndefined();
+      const guest = board.find((e) => e.wallet_address === "Guest");
+      expect(guest?.wins).toBe(1);
+      expect(guest?.total_sol_won_lamports).toBe(2_000_000);
+    });
+
+    it("finishes rooms without a match PDA but skips the leaderboard", async () => {
+      await createRoom("DEMO01", { hostWallet: "Host" });
+
+      const res = await finish("DEMO01");
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        room: { status: string };
+        leaderboardSkipped?: string;
+      };
+      expect(body.room.status).toBe("finished");
+      expect(body.leaderboardSkipped).toBe("no_onchain_match");
+      expect(await leaderboard()).toEqual([]);
+    });
+
+    it("skips the leaderboard for solo on-chain matches", async () => {
+      onChainEscrows.set("PdaSolo", finishedEscrow("Host", ["Host"], "Host", 1_000_000));
+      await createRoom("SOLO01", { hostWallet: "Host", matchPda: "PdaSolo", maxPlayers: 1 });
+
+      const res = await finish("SOLO01");
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { leaderboardSkipped?: string };
+      expect(body.leaderboardSkipped).toBe("solo_match");
+      expect(await leaderboard()).toEqual([]);
+    });
+
+    it("rejects with 409 when the escrow is not finished, is missing, or has another host", async () => {
+      onChainEscrows.set("PdaOpen", { ...finishedEscrow("Host", ["Host", "Guest"], "Guest", 1), status: 1 });
+      onChainEscrows.set("PdaOther", finishedEscrow("OtherHost", ["OtherHost", "Guest"], "Guest", 1));
+      await createRoom("OPEN01", { hostWallet: "Host", matchPda: "PdaOpen" });
+      await createRoom("MISS01", { hostWallet: "Host", matchPda: "PdaMissing" });
+      await createRoom("HOST01", { hostWallet: "Host", matchPda: "PdaOther" });
+
+      for (const code of ["OPEN01", "MISS01", "HOST01"]) {
+        const res = await finish(code);
+        expect(res.status).toBe(409);
+        const detail = await getRooms(makeGetNextRequest(`/api/rooms?code=${code}`));
+        const json = (await detail.json()) as { room: { status: string } };
+        expect(json.room.status).not.toBe("finished");
+      }
+      expect(await leaderboard()).toEqual([]);
+    });
+
+    it("rejects reusing a match PDA that another finished room already recorded", async () => {
+      onChainEscrows.set("PdaDup", finishedEscrow("Host", ["Host", "Guest"], "Guest", 1_000_000));
+      await createRoom("DUP001", { hostWallet: "Host", matchPda: "PdaDup" });
+      await createRoom("DUP002", { hostWallet: "Host", matchPda: "PdaDup" });
+
+      expect((await finish("DUP001")).status).toBe(200);
+      expect((await finish("DUP002")).status).toBe(409);
+
+      const guest = (await leaderboard()).find((e) => e.wallet_address === "Guest");
+      expect(guest?.wins).toBe(1);
     });
   });
 

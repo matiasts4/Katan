@@ -15,6 +15,11 @@ import {
   type RoomRecord,
   type UpdateRoomPatch,
 } from "@/lib/supabase";
+import {
+  checkFinishedEscrow,
+  loadMatchEscrow,
+  type MatchEscrowSnapshot,
+} from "@/lib/matchVerification";
 
 export const dynamic = "force-dynamic";
 
@@ -452,40 +457,40 @@ async function handleFinishOperation(
     return jsonError(stateResult.error, 400);
   }
 
-  let participantWallets: string[];
-  if (body.participantWallets !== undefined) {
-    if (!Array.isArray(body.participantWallets)) {
-      return jsonError("participantWallets must be an array of strings.", 400);
-    }
-    const deduped = new Set<string>();
-    for (const item of body.participantWallets) {
-      const wallet = readNonEmptyString(item);
-      if (!wallet) {
-        return jsonError(
-          "participantWallets must contain only non-empty strings.",
-          400,
-        );
-      }
-      deduped.add(wallet);
-    }
-    deduped.add(winnerWallet);
-    participantWallets = Array.from(deduped);
-  } else {
-    participantWallets = Array.from(new Set([room.host_wallet, winnerWallet]));
-  }
+  // The client-supplied winnerWallet, participantWallets and potLamports are
+  // never trusted for the leaderboard: results come from the on-chain escrow.
+  let verified: MatchEscrowSnapshot | null = null;
+  let leaderboardSkipped: "no_onchain_match" | "solo_match" | null = null;
 
-  let potLamports: number;
-  if (body.potLamports !== undefined) {
-    if (
-      typeof body.potLamports !== "number" ||
-      !Number.isFinite(body.potLamports) ||
-      body.potLamports < 0
-    ) {
-      return jsonError("potLamports must be a non-negative number.", 400);
-    }
-    potLamports = Math.floor(body.potLamports);
+  if (!room.match_pda) {
+    leaderboardSkipped = "no_onchain_match";
   } else {
-    potLamports = room.stake_lamports * participantWallets.length;
+    const loaded = await loadMatchEscrow(room.match_pda);
+    if (!loaded.ok) {
+      return jsonError(
+        `Cannot verify the on-chain match for room ${room.code} (${loaded.reason}).`,
+        409,
+      );
+    }
+    const check = checkFinishedEscrow(loaded.escrow, room.host_wallet);
+    if (!check.ok) {
+      return jsonError(
+        `On-chain match for room ${room.code} is not a settled match of this host (${check.reason}).`,
+        409,
+      );
+    }
+    const finishedRooms = await listRooms("finished");
+    if (finishedRooms.some((other) => other.match_pda === room.match_pda)) {
+      return jsonError(
+        `Match ${room.match_pda} was already recorded by another room.`,
+        409,
+      );
+    }
+    if (loaded.escrow.playerCount < 2) {
+      leaderboardSkipped = "solo_match";
+    } else {
+      verified = loaded.escrow;
+    }
   }
 
   const patch: UpdateRoomPatch = {
@@ -500,18 +505,25 @@ async function handleFinishOperation(
     actor_wallet: winnerWallet,
     event_type: "MATCH_FINISHED",
     payload_json: {
-      winnerWallet,
+      claimedWinnerWallet: winnerWallet,
+      verifiedWinnerWallet: verified?.winner ?? null,
       finalBoardHash: boardHashResult.value,
-      participantWallets,
-      potLamports,
+      leaderboardSkipped,
     },
     tx_signature: txSigResult.value,
   });
 
+  if (!verified) {
+    return NextResponse.json(
+      { room: updatedRoom, leaderboard: null, leaderboardSkipped },
+      { status: 200 },
+    );
+  }
+
   const leaderboard = await recordMatchResult({
-    winnerWallet,
-    participantWallets,
-    potLamports,
+    winnerWallet: verified.winner,
+    participantWallets: verified.players,
+    potLamports: verified.stakeLamports * verified.playerCount,
   });
 
   return NextResponse.json(
