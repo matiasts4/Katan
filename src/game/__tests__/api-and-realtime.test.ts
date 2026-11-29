@@ -219,7 +219,7 @@ describe("Katan API Routes & Supabase Realtime", () => {
       const [calledUrl, calledInit] = fetchMock.mock.calls[0];
       // S2: the client-supplied voiceId is ignored; only the server voice is used.
       expect(String(calledUrl)).toBe(
-        "https://api.elevenlabs.io/v1/text-to-speech/pNInz6obpgDQGcFmaJgB",
+        "https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb",
       );
       expect(calledInit?.method).toBe("POST");
       expect(
@@ -549,6 +549,56 @@ describe("Katan API Routes & Supabase Realtime", () => {
         error?: string;
       };
       expect(typeof invalidEventBody.error).toBe("string");
+    });
+
+    it("uses explicit spokenText during setup and sends calm slow voice_settings to ElevenLabs", async () => {
+      process.env.ELEVENLABS_API_KEY = "test-key";
+      const sampleAudio = new Uint8Array([0x49, 0x44, 0x33, 0x05]);
+
+      const fetchMock = vi.fn<typeof globalThis.fetch>(async () => {
+        return new Response(sampleAudio, {
+          status: 200,
+          headers: { "Content-Type": "audio/mpeg" },
+        });
+      });
+      globalThis.fetch = fetchMock;
+
+      const setupState = createInitialState("quick", makePlayers(), { seed: 42 });
+      const customLine =
+        "Bienvenido a la isla de Katan. Coloca tu primer poblado para empezar.";
+
+      const res = await postBotVoice(
+        makeJsonNextRequest("/api/bot-voice", "POST", {
+          gameState: setupState,
+          eventType: "turn",
+          botPlayerId: "bot1",
+          spokenText: customLine,
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as BotVoiceResponse;
+      expect(body.transcript).toBe(customLine);
+      expect(body.botAction).toBeNull();
+      expect(body.fallbackUsed).toBe(false);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+      expect(String(calledUrl)).toBe(
+        "https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb",
+      );
+      const payload = JSON.parse(String(calledInit?.body)) as {
+        text: string;
+        voice_settings: Record<string, unknown>;
+      };
+      expect(payload.text).toBe(customLine);
+      expect(payload.voice_settings).toEqual({
+        stability: 0.72,
+        similarity_boost: 0.75,
+        style: 0.08,
+        use_speaker_boost: false,
+        speed: 0.88,
+      });
     });
   });
 

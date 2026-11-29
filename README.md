@@ -26,7 +26,7 @@
 
 | Artifact | Address / Link |
 | --- | --- |
-| **Live Web App (Vercel)** | `https://katan-solana.vercel.app` *(update with final Vercel deployment URL at submission)* |
+| **Live Web App (Vercel)** | [https://katan-gilt.vercel.app](https://katan-gilt.vercel.app) |
 | **Demo Video (< 3:00)** | `TBD — public YouTube/Loom link` |
 | **Escrow Program (`katan`)** | [`8xVmrDmzwLkn6oUbNcXZ2f6BeaBCQgxogTNbF3grUKzF`](https://explorer.solana.com/address/8xVmrDmzwLkn6oUbNcXZ2f6BeaBCQgxogTNbF3grUKzF?cluster=devnet) |
 | **SPL Resources Program (`catan_game`)** | [`7auM1HgjALeew8sG7bgq4Gs2jrJHCb8XXBPHaPxjzSnK`](https://explorer.solana.com/address/7auM1HgjALeew8sG7bgq4Gs2jrJHCb8XXBPHaPxjzSnK?cluster=devnet) |

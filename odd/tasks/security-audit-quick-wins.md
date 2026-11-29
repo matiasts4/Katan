@@ -100,3 +100,10 @@ Out of scope (needs program redeploy or protocol redesign, tracked in the audit)
   - Review findings closed in code: N-01, N-02, N-03, N-05, N-06, N-07, N-08, N-09, N-11, N-13, N-14, N-15, N-16, N-17. Mitigated, not closed: N-04 (spoofable IP outside platforms that set headers; global cap bounds spend), N-10 (anon PostgREST/Realtime closed; `?code=` and Broadcast still deliver full state). Documented only: N-12.
   - Running count: ~2,550 authored changed lines outside `docs/` and `odd/` (24 files, most of them tests) against the original ~450 forecast; publishing needs the `ask-on-risk` chain-strategy decision.
   - Not verified: the new SQL (ledger function, column grant) against a real Supabase project, Realtime behavior with the column grant, `loadMatchEscrow` against live Devnet, the guest-seat and modal retry flows in a browser, and the hidden key prompt in an interactive terminal.
+
+- **L5 (2026-11-28 — Verbatim merge directive while syncing with `main` @ `783fefe`)**:
+  > si cualquier cosa te quedas con lo que ya esta en main
+  - Merged `origin/main` (teammate's ElevenLabs playback rework) into the branch before opening the PR; conflicts in `src/app/page.tsx` and `src/app/api/bot-voice/route.ts` resolved in favor of `main`.
+  - The S9 "voice only on highlighted moves" item is now covered by `main`'s `selectBotTurnSpeech` (once per turn + cooldown); `src/lib/botVoicePolicy.ts` and its test were removed as superseded.
+  - `main` added `spokenText`: the client sends the exact line to speak (trimmed, capped at 280). Kept exactly as in `main`, so **N-03 is partially reopened**: any caller can make the voice read arbitrary text up to 280 characters, bounded only by the S8 rate limits. Needs a team decision (e.g. server-side line catalog or sanitizing).
+  - Default ElevenLabs voice is now `main`'s `JBFqnCBsd6RMkjVDRZzb`; the S2 voice test follows it. `npm test` 169/169, `typecheck` and `build` OK after the merge.
