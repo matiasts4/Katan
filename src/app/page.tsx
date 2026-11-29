@@ -78,73 +78,12 @@ import {
 import type { RealtimeGameEvent } from "@/game/types";
 import { RESOURCE_LABELS_ES } from "@/lib/gameLabels";
 import { getExplorerAddressUrl, lamportsToSol } from "@/lib/solana";
+import {
+  botVoicePlayer,
+  DEFAULT_BOT_VOICE_VOLUME,
+  selectBotTurnSpeech,
+} from "@/lib/botVoicePlayer";
 import { cn } from "@/lib/utils";
-
-function speakSpanish(text: string, enabled: boolean) {
-  if (
-    !enabled ||
-    typeof window === "undefined" ||
-    !("speechSynthesis" in window)
-  ) {
-    return;
-  }
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "es-CL";
-    utter.rate = 1.05;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // Browser speech fallback is optional
-  }
-}
-
-async function playBotVoiceLine(
-  state: GameState,
-  eventType: "turn" | "trade_proposal" | "robber" | "victory",
-  fallbackText: string,
-  enabled: boolean,
-  onSpeakingChange?: (speaking: boolean) => void,
-  onTranscript?: (text: string) => void
-) {
-  if (!enabled) return;
-  try {
-    const bot = state.players.find((p) => p.isBot);
-    const res = await fetch("/api/bot-voice", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        gameState: state,
-        eventType,
-        botPlayerId: bot?.id,
-        proposedTrade: state.activeTradeOffer ?? undefined,
-      }),
-    });
-    if (res.ok) {
-      const payload = (await res.json()) as {
-        audioBase64?: string | null;
-        transcript?: string;
-      };
-      if (payload.transcript) {
-        onTranscript?.(payload.transcript);
-      }
-      if (payload.audioBase64) {
-        const audio = new Audio(`data:audio/mpeg;base64,${payload.audioBase64}`);
-        audio.onplay = () => onSpeakingChange?.(true);
-        audio.onended = () => onSpeakingChange?.(false);
-        audio.onerror = () => onSpeakingChange?.(false);
-        onSpeakingChange?.(true);
-        await audio.play();
-        return;
-      }
-    }
-  } catch {
-    onSpeakingChange?.(false);
-    // Fall back to Web Speech API smoothly
-  }
-  onSpeakingChange?.(false);
-  speakSpanish(fallbackText, enabled);
-}
 
 export default function HomePage() {
   const [gameState, setGameState] = useState<GameState | null>(null);
@@ -172,10 +111,13 @@ export default function HomePage() {
   const [isAdmiringIsland, setIsAdmiringIsland] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceVolume, setVoiceVolume] = useState(DEFAULT_BOT_VOICE_VOLUME);
   const [isBotSpeaking, setIsBotSpeaking] = useState(false);
   const [botQuote, setBotQuote] = useState<string>(
     "Listo para negociar trueques cuando empiece la partida."
   );
+  const voiceEnabledRef = useRef(voiceEnabled);
+  const lastSpokenBotTurnRef = useRef<string | null>(null);
   const [discardHand, setDiscardHand] = useState<ResourceHand>(createEmptyHand());
   const [actionError, setActionError] = useState<string | null>(null);
   const [isDiceBadgeRolling, setIsDiceBadgeRolling] = useState(false);
@@ -225,6 +167,16 @@ export default function HomePage() {
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
+
+  useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled;
+    if (!voiceEnabled) {
+      botVoicePlayer.stop();
+      setIsBotSpeaking(false);
+    }
+  }, [voiceEnabled]);
+
+  useEffect(() => () => botVoicePlayer.stop(), []);
 
   // Track latest ROLL_DICE seq for dice mini pill shake animation
   const latestRollSeq = useMemo(() => {
@@ -549,7 +501,7 @@ export default function HomePage() {
       botDiscardId ?? (activePlayer?.isBot ? activePlayer.id : null);
     if (!actorBotId) return;
 
-    const delay = gameState.phase === "setup" ? 320 : 640;
+    const delay = gameState.phase === "setup" ? 450 : 1150;
     const timer = setTimeout(() => {
       try {
         const decision = evaluateBotAction(gameState, actorBotId);
@@ -562,20 +514,34 @@ export default function HomePage() {
 
         if (decision.spanishLine && gameState.phase !== "setup") {
           setBotQuote(decision.spanishLine);
-          const voiceEvent =
-            next.phase === "finished"
-              ? "victory"
-              : decision.action.type === "MOVE_ROBBER" ||
-                decision.action.type === "STEAL_RESOURCE"
-              ? "robber"
-              : "turn";
-          void playBotVoiceLine(
-            next,
-            voiceEvent,
-            decision.spanishLine,
-            voiceEnabled,
-            setIsBotSpeaking
-          );
+        }
+
+        const turnKey = `${gameState.turnNumber}:${actorBotId}`;
+        const speechPlan = selectBotTurnSpeech({
+          actionType: decision.action.type,
+          phaseBefore: gameState.phase,
+          phaseAfter: next.phase,
+          spanishLine: decision.spanishLine,
+          turnKey,
+          lastSpokenTurnKey: lastSpokenBotTurnRef.current,
+          nowMs: Date.now(),
+          lastSpokenAtMs: botVoicePlayer.getLastSpokenAt(),
+          isCurrentlySpeaking: botVoicePlayer.isSpeaking(),
+        });
+
+        if (speechPlan.shouldSpeak) {
+          if (speechPlan.markTurnSpoken) {
+            lastSpokenBotTurnRef.current = turnKey;
+          }
+          setBotQuote(speechPlan.text);
+          void botVoicePlayer.speak({
+            state: next,
+            eventType: speechPlan.eventType,
+            spokenText: speechPlan.text,
+            enabled: voiceEnabledRef.current,
+            priority: speechPlan.priority,
+            onSpeakingChange: setIsBotSpeaking,
+          });
         }
       } catch {
         // Fallback: never freeze turn on transient bot edge state
@@ -583,7 +549,7 @@ export default function HomePage() {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [gameState, voiceEnabled, matchMeta?.isRemote, matchMeta?.roomCode]);
+  }, [gameState, matchMeta?.isRemote, matchMeta?.roomCode]);
 
   // -------------------------------------------------------------------------
   // FASE 3 — HOST: recibe jugadas del jugador remoto y detecta su ingreso
@@ -719,6 +685,8 @@ export default function HomePage() {
     roomCode?: string;
     joinedRemote?: boolean;
   }) {
+    botVoicePlayer.stop();
+    lastSpokenBotTurnRef.current = null;
     // FASE 3 — modo REMOTO: no creamos juego local; el estado llega por realtime.
     if (params.joinedRemote) {
       setMatchConfig({ mode: params.mode, players: params.players, avatars: params.avatars });
@@ -764,19 +732,17 @@ export default function HomePage() {
       void syncRoomState(params.roomCode, initial);
     }
     const intro =
-      "Partida iniciada. Coloquen sus primeros poblados y caminos.";
+      "Bienvenido a la isla de Katan. Coloca tu primer poblado para empezar.";
     setBotQuote(intro);
     if (initial.players.some((p) => p.isBot)) {
-      void playBotVoiceLine(
-        initial,
-        "turn",
-        intro,
-        voiceEnabled,
-        setIsBotSpeaking,
-        setBotQuote
-      );
-    } else {
-      speakSpanish(intro, voiceEnabled);
+      void botVoicePlayer.speak({
+        state: initial,
+        eventType: "turn",
+        spokenText: intro,
+        enabled: voiceEnabledRef.current,
+        priority: "normal",
+        onSpeakingChange: setIsBotSpeaking,
+      });
     }
   }
 
@@ -1225,7 +1191,11 @@ export default function HomePage() {
                 size="sm"
                 variant="wood"
                 className="h-6 px-2 text-[10px]"
-                onClick={() => setGameState(null)}
+                onClick={() => {
+                  botVoicePlayer.stop();
+                  lastSpokenBotTurnRef.current = null;
+                  setGameState(null);
+                }}
               >
                 Lobby
               </Button>
@@ -1367,6 +1337,8 @@ export default function HomePage() {
                 variant="wood"
                 aria-label="Volver al Lobby"
                 onClick={() => {
+                  botVoicePlayer.stop();
+                  lastSpokenBotTurnRef.current = null;
                   setGameState(null);
                   setBuildMode(null);
                   setActivePanel(null);
@@ -1534,7 +1506,19 @@ export default function HomePage() {
                     size="icon"
                     variant="ghost"
                     className="h-6 w-6"
-                    onClick={() => setVoiceEnabled((v) => !v)}
+                    onClick={() => {
+                      setVoiceEnabled((prev) => {
+                        const next = !prev;
+                        if (!next) {
+                          botVoicePlayer.stop();
+                          setIsBotSpeaking(false);
+                        } else if (voiceVolume <= 0) {
+                          setVoiceVolume(DEFAULT_BOT_VOICE_VOLUME);
+                          botVoicePlayer.setVolume(DEFAULT_BOT_VOICE_VOLUME);
+                        }
+                        return next;
+                      });
+                    }}
                     title={voiceEnabled ? "Silenciar voz" : "Activar voz"}
                   >
                     {voiceEnabled ? (
@@ -1556,21 +1540,56 @@ export default function HomePage() {
               <p className="rounded-xl border border-[#CFE3EE] bg-white px-3 py-2 text-xs italic leading-relaxed">
                 &ldquo;{botQuote}&rdquo;
               </p>
+              <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#CFE3EE] bg-white/80 px-2.5 py-1.5">
+                <label
+                  htmlFor="bot-voice-volume"
+                  className="text-[11px] font-semibold text-[#36546B]"
+                >
+                  Volumen · {Math.round(voiceVolume * 100)}%
+                </label>
+                <input
+                  id="bot-voice-volume"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(voiceVolume * 100)}
+                  aria-label="Volumen de voz IA"
+                  onChange={(e) => {
+                    const nextVol = Number(e.target.value) / 100;
+                    setVoiceVolume(nextVol);
+                    botVoicePlayer.setVolume(nextVol);
+                    if (nextVol <= 0) {
+                      setVoiceEnabled(false);
+                      botVoicePlayer.stop();
+                    } else if (!voiceEnabled) {
+                      setVoiceEnabled(true);
+                    }
+                  }}
+                  className="h-1.5 w-32 cursor-pointer accent-[#1E56B0]"
+                />
+              </div>
               <Button
                 type="button"
                 size="sm"
                 variant="secondary"
-                className="mt-2.5 h-7 w-full text-[11px]"
-                onClick={() =>
-                  void playBotVoiceLine(
-                    gameState,
-                    "turn",
-                    botQuote,
-                    true,
-                    setIsBotSpeaking,
-                    setBotQuote
-                  )
-                }
+                className="mt-2 h-7 w-full text-[11px]"
+                onClick={() => {
+                  if (!voiceEnabled) {
+                    setVoiceEnabled(true);
+                  }
+                  if (voiceVolume <= 0) {
+                    setVoiceVolume(DEFAULT_BOT_VOICE_VOLUME);
+                    botVoicePlayer.setVolume(DEFAULT_BOT_VOICE_VOLUME);
+                  }
+                  void botVoicePlayer.speak({
+                    state: gameState,
+                    eventType: "turn",
+                    spokenText: botQuote,
+                    enabled: true,
+                    priority: "high",
+                    onSpeakingChange: setIsBotSpeaking,
+                  });
+                }}
               >
                 <Volume2 className="h-3.5 w-3.5 text-[#1E56B0]" />
                 Probar voz IA
@@ -1666,13 +1685,14 @@ export default function HomePage() {
                   setGameState(afterBot);
                   if (botDecision.spanishLine) {
                     setBotQuote(botDecision.spanishLine);
-                    void playBotVoiceLine(
-                      afterBot,
-                      "trade_proposal",
-                      botDecision.spanishLine,
-                      voiceEnabled,
-                      setIsBotSpeaking
-                    );
+                    void botVoicePlayer.speak({
+                      state: afterBot,
+                      eventType: "trade_proposal",
+                      spokenText: botDecision.spanishLine,
+                      enabled: voiceEnabledRef.current,
+                      priority: "high",
+                      onSpeakingChange: setIsBotSpeaking,
+                    });
                   }
                 } catch {
                   // Offer remains open if bot skips response
@@ -1702,6 +1722,8 @@ export default function HomePage() {
               }
             }}
             onRestart={() => {
+              botVoicePlayer.stop();
+              lastSpokenBotTurnRef.current = null;
               setGameState(null);
               setMatchMeta(null);
               setBuildMode(null);

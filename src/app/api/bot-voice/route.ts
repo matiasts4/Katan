@@ -16,8 +16,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_ELEVENLABS_VOICE_ID = "pNInz6obpgDQGcFmaJgB";
+const DEFAULT_ELEVENLABS_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb";
 const ELEVENLABS_TIMEOUT_MS = 8000;
+const MAX_SPOKEN_TEXT_LENGTH = 280;
 
 type JsonObject = Record<string, unknown>;
 
@@ -123,6 +124,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
+  if (
+    rawBody.spokenText !== undefined &&
+    rawBody.spokenText !== null &&
+    typeof rawBody.spokenText !== "string"
+  ) {
+    return jsonError("spokenText must be a string when provided.", 400);
+  }
+
+  const explicitSpokenText =
+    typeof rawBody.spokenText === "string"
+      ? rawBody.spokenText.trim().slice(0, MAX_SPOKEN_TEXT_LENGTH)
+      : "";
+
   const gameState = rawBody.gameState;
   const eventType = rawBody.eventType;
 
@@ -156,7 +170,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (proposedTrade) {
       tradeEvaluation = evaluateTradeOffer(gameState, botPlayerId, proposedTrade);
-      transcript = tradeEvaluation.spanishLine;
+      transcript = explicitSpokenText || tradeEvaluation.spanishLine;
       botAction =
         proposedTrade.proposerId !== botPlayerId && gameState.phase !== "finished"
           ? {
@@ -169,12 +183,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           : null;
     } else {
       botAction = null;
-      transcript = generateBotVoiceLine({
-        eventType: "trade_proposal",
-        state: gameState,
-        botPlayerId,
-      });
+      transcript =
+        explicitSpokenText ||
+        generateBotVoiceLine({
+          eventType: "trade_proposal",
+          state: gameState,
+          botPlayerId,
+        });
     }
+  } else if (explicitSpokenText) {
+    botAction = null;
+    transcript = explicitSpokenText;
   } else if (eventType === "victory" || gameState.phase === "finished") {
     botAction = null;
     transcript = generateBotVoiceLine({
@@ -227,8 +246,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             text: transcript,
             model_id: "eleven_multilingual_v2",
             voice_settings: {
-              stability: 0.45,
+              stability: 0.72,
               similarity_boost: 0.75,
+              style: 0.08,
+              use_speaker_boost: false,
+              speed: 0.88,
             },
           }),
           signal: AbortSignal.timeout(ELEVENLABS_TIMEOUT_MS),
