@@ -18,8 +18,11 @@ import {
   capTranscript,
   exceedsGameStateLimits,
   getClientIp,
-  sanitizePlayerName,
 } from "@/lib/botVoiceGuards";
+import {
+  normalizeBotVoiceState,
+  normalizeBotVoiceTrade,
+} from "@/lib/botVoiceState";
 
 export const dynamic = "force-dynamic";
 
@@ -58,24 +61,7 @@ function isValidGameState(value: unknown): value is GameState {
   return true;
 }
 
-function isValidTradeProposal(value: unknown): value is TradeProposal {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  if (typeof value.proposerId !== "string" || value.proposerId.trim().length === 0) {
-    return false;
-  }
-  if (!isPlainObject(value.give) || !isPlainObject(value.receive)) {
-    return false;
-  }
-  if (
-    value.id !== undefined &&
-    typeof value.id !== "string"
-  ) {
-    return false;
-  }
-  return true;
-}
+const MAX_BOT_VOICE_BODY_BYTES = 512 * 1024;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const rate = botVoiceRateLimiter.check(getClientIp(request.headers));
@@ -88,9 +74,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return limited;
   }
 
+  const bodyText = await request.text();
+  if (Buffer.byteLength(bodyText, "utf8") > MAX_BOT_VOICE_BODY_BYTES) {
+    return jsonError("Request body exceeds the 512 KB limit.", 413);
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(bodyText);
   } catch {
     return jsonError("Invalid JSON request body.", 400);
   }
@@ -143,25 +134,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError("voiceId must be a string when provided.", 400);
   }
 
-  if (
-    rawBody.proposedTrade !== undefined &&
-    rawBody.proposedTrade !== null &&
-    !isValidTradeProposal(rawBody.proposedTrade)
-  ) {
-    return jsonError(
-      "proposedTrade must be a valid TradeProposal object.",
-      400,
-    );
+  // Everything the bot reads can be spoken aloud or drive the road search, so
+  // the state is rebuilt from validated parts instead of being trusted.
+  const normalized = normalizeBotVoiceState(rawBody.gameState);
+  if (!normalized.ok) {
+    return jsonError(`Invalid gameState: ${normalized.error}`, 400);
   }
+  const gameState: GameState = normalized.state;
 
-  // Player names are client-controlled text that ends up spoken aloud.
-  const gameState: GameState = {
-    ...rawBody.gameState,
-    players: rawBody.gameState.players.map((player) => ({
-      ...player,
-      name: sanitizePlayerName(player.name),
-    })),
-  };
+  let clientTrade: TradeProposal | undefined;
+  if (rawBody.proposedTrade !== undefined && rawBody.proposedTrade !== null) {
+    const trade = normalizeBotVoiceTrade(rawBody.proposedTrade, gameState);
+    if (!trade.ok) {
+      return jsonError(`Invalid proposedTrade: ${trade.error}`, 400);
+    }
+    clientTrade = trade.trade;
+  }
   const eventType = rawBody.eventType;
 
   const requestedBotId =
@@ -186,11 +174,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let tradeEvaluation: TradeEvaluation | undefined;
 
   if (eventType === "trade_proposal") {
-    const proposedTrade = isValidTradeProposal(rawBody.proposedTrade)
-      ? rawBody.proposedTrade
-      : isValidTradeProposal(gameState.activeTradeOffer)
-        ? gameState.activeTradeOffer
-        : undefined;
+    const proposedTrade = clientTrade ?? gameState.activeTradeOffer ?? undefined;
 
     if (proposedTrade) {
       tradeEvaluation = evaluateTradeOffer(gameState, botPlayerId, proposedTrade);

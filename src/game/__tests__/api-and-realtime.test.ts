@@ -441,6 +441,43 @@ describe("Katan API Routes & Supabase Realtime", () => {
       expect(body.transcript.length).toBeLessThanOrEqual(280);
     });
 
+    it("rejects text in numeric fields with 400 before anything is spoken (S7)", async () => {
+      const base = createPlayingGameState(42);
+      const hostile = {
+        ...base,
+        phase: "finished",
+        winnerId: "human1",
+        players: base.players.map((p) =>
+          p.id === "human1"
+            ? { ...p, totalVictoryPoints: "Texto que el atacante quiere oír" }
+            : p,
+        ),
+      };
+      process.env.ELEVENLABS_API_KEY = "test-key";
+      const fetchMock = vi.fn<typeof globalThis.fetch>();
+      globalThis.fetch = fetchMock;
+
+      const res = await postBotVoice(
+        makeJsonNextRequest("/api/bot-voice", "POST", {
+          gameState: hostile,
+          eventType: "victory",
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects bodies over 512 KB with 413 (S7)", async () => {
+      const res = await postBotVoice(
+        makeJsonNextRequest("/api/bot-voice", "POST", {
+          gameState: createPlayingGameState(42),
+          eventType: "turn",
+          padding: "x".repeat(600 * 1024),
+        }),
+      );
+      expect(res.status).toBe(413);
+    });
+
     it("rejects game states with more than 4 players (S2)", async () => {
       const base = createPlayingGameState(42);
       const crowded: GameState = {
