@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620" role="img" aria-label="Katan System Architecture on Solana Devnet">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1A100A" />
+      <stop offset="55%" stop-color="#27170E" />
+      <stop offset="100%" stop-color="#172A38" />
+    </linearGradient>
+    <linearGradient id="cardWarm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF9EB" />
+      <stop offset="100%" stop-color="#F2E2C2" />
+    </linearGradient>
+    <linearGradient id="cardOcean" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EFF7FB" />
+      <stop offset="100%" stop-color="#D8ECF6" />
+    </linearGradient>
+    <linearGradient id="cardGreen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ECF8F1" />
+      <stop offset="100%" stop-color="#D4EDE0" />
+    </linearGradient>
+    <linearGradient id="cardSolana" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2D1B0F" />
+      <stop offset="100%" stop-color="#182C25" />
+    </linearGradient>
+    <marker id="arrowGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F2C675" />
+    </marker>
+    <marker id="arrowSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7DD3FC" />
+    </marker>
+    <marker id="arrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#6EE7B7" />
+    </marker>
+  </defs>
+
+  <rect width="1120" height="620" rx="20" fill="url(#bg)" />
+  <rect x="14" y="14" width="1092" height="592" rx="16" fill="none" stroke="#DDA842" stroke-opacity="0.35" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="42" y="54" fill="#FAF2E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="24" font-weight="800">Katan — Hybrid Off-Chain Strategy &amp; Dual-Program Solana Architecture</text>
+  <text x="42" y="78" fill="#DFC8A2" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">Next.js 16 + React 19 + Three.js 3D Tabletop  ·  Anchor 1.2.2 Devnet (Escrow + SPL Resource Tokens)  ·  ElevenLabs TTS  ·  Supabase Realtime</text>
+
+  <!-- Layer 1: Browser & 3D Client -->
+  <rect x="42" y="106" width="320" height="236" rx="14" fill="url(#cardWarm)" stroke="#DDA842" stroke-width="2" />
+  <text x="62" y="136" fill="#7A4608" font-family="system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="1.2">1. BROWSER CLIENT (NEXT.JS 16)</text>
+  <text x="62" y="160" fill="#23150D" font-family="system-ui, sans-serif" font-size="16" font-weight="800">3D Tabletop UI + Phantom Wallet</text>
+  <rect x="62" y="176" width="280" height="44" rx="8" fill="#FAF2E1" stroke="#D2B68A" />
+  <text x="74" y="195" fill="#23150D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Board3DScene.tsx &amp; HexBoard.tsx</text>
+  <text x="74" y="212" fill="#5D432E" font-family="system-ui, sans-serif" font-size="11">Three.js R3F island, 3D dice, card hand, Trade/Victory</text>
+
+  <rect x="62" y="230" width="280" height="44" rx="8" fill="#FAF2E1" stroke="#D2B68A" />
+  <text x="74" y="249" fill="#23150D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">src/game/ (Pure TypeScript Engine)</text>
+  <text x="74" y="266" fill="#5D432E" font-family="system-ui, sans-serif" font-size="11">Axial (q,r) graph, rules, robber, ports, SHA-256 hash</text>
+
+  <rect x="62" y="284" width="280" height="42" rx="8" fill="#FBECC8" stroke="#C97A16" />
+  <text x="74" y="302" fill="#23150D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Anchor 0.29 Clients (solana.ts / catan.ts)</text>
+  <text x="74" y="318" fill="#5D432E" font-family="system-ui, sans-serif" font-size="11">Direct Phantom tx signing for escrow &amp; SPL cards</text>
+
+  <!-- Layer 2: Next.js Server Routes + Partners -->
+  <rect x="404" y="106" width="322" height="236" rx="14" fill="url(#cardOcean)" stroke="#5B9FC4" stroke-width="2" />
+  <text x="424" y="136" fill="#1E56B0" font-family="system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="1.2">2. SERVER API &amp; VOICE RIVAL</text>
+  <text x="424" y="160" fill="#182C3D" font-family="system-ui, sans-serif" font-size="16" font-weight="800">Next.js App Router APIs</text>
+
+  <rect x="424" y="176" width="282" height="68" rx="8" fill="#FFFFFF" stroke="#99C7DE" />
+  <text x="436" y="196" fill="#182C3D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">POST /api/bot-voice + src/game/bot.ts</text>
+  <text x="436" y="214" fill="#3B5B72" font-family="system-ui, sans-serif" font-size="11">Evaluates board heuristics &amp; trade proposals</text>
+  <text x="436" y="231" fill="#1E56B0" font-family="system-ui, sans-serif" font-size="11" font-weight="700">ElevenLabs TTS (eleven_multilingual_v2)</text>
+
+  <rect x="424" y="256" width="282" height="68" rx="8" fill="#FFFFFF" stroke="#99C7DE" />
+  <text x="436" y="276" fill="#182C3D" font-family="system-ui, sans-serif" font-size="12" font-weight="700">GET / POST / PATCH /api/rooms</text>
+  <text x="436" y="294" fill="#3B5B72" font-family="system-ui, sans-serif" font-size="11">Service-role room persistence &amp; leaderboard rollup</text>
+  <text x="436" y="311" fill="#1C5C36" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Validated room codes + audit event log</text>
+
+  <!-- Layer 3: Supabase Cloud -->
+  <rect x="768" y="106" width="310" height="236" rx="14" fill="url(#cardGreen)" stroke="#3D8B62" stroke-width="2" />
+  <text x="788" y="136" fill="#1C5C36" font-family="system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="1.2">3. SUPABASE BACKEND &amp; REALTIME</text>
+  <text x="788" y="160" fill="#133322" font-family="system-ui, sans-serif" font-size="16" font-weight="800">Multiplayer Sync &amp; Leaderboard</text>
+
+  <rect x="788" y="176" width="270" height="70" rx="8" fill="#FFFFFF" stroke="#95CEAF" />
+  <text x="800" y="196" fill="#133322" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Postgres Tables (supabase/schema.sql)</text>
+  <text x="800" y="214" fill="#2F5943" font-family="system-ui, sans-serif" font-size="11">public.rooms  ·  public.match_events</text>
+  <text x="800" y="231" fill="#2F5943" font-family="system-ui, sans-serif" font-size="11">public.leaderboard (wins, matches, SOL won)</text>
+
+  <rect x="788" y="256" width="270" height="68" rx="8" fill="#FFFFFF" stroke="#95CEAF" />
+  <text x="800" y="276" fill="#133322" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Dual Realtime Channels (multiplayer.ts)</text>
+  <text x="800" y="294" fill="#2F5943" font-family="system-ui, sans-serif" font-size="11">Broadcast: room-sync:&lt;CODE&gt; (host &lt;-&gt; guest)</text>
+  <text x="800" y="311" fill="#2F5943" font-family="system-ui, sans-serif" font-size="11">Postgres Changes: room-db:&lt;CODE&gt;:&lt;SEQ&gt;</text>
+
+  <!-- Layer 4: Solana Devnet Dual Anchor Programs -->
+  <rect x="42" y="384" width="1036" height="202" rx="16" fill="url(#cardSolana)" stroke="#DDA842" stroke-width="2" />
+  <text x="64" y="414" fill="#F2C675" font-family="system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="1.2">4. SOLANA DEVNET — DUAL RUST / ANCHOR PROGRAMS (VERIFIED ON-CHAIN)</text>
+
+  <!-- Program A: katan -->
+  <rect x="64" y="430" width="490" height="136" rx="12" fill="#24150C" stroke="#E5A93D" stroke-width="1.5" />
+  <text x="82" y="456" fill="#FAF2E1" font-family="system-ui, sans-serif" font-size="15" font-weight="800">Program 1: katan (SOL Escrow &amp; Settlement)</text>
+  <text x="82" y="476" fill="#F2C675" font-family="ui-monospace, Consolas, monospace" font-size="11.5">ID: 8xVmrDmzwLkn6oUbNcXZ2f6BeaBCQgxogTNbF3grUKzF</text>
+  <text x="82" y="498" fill="#DFC8A2" font-family="system-ui, sans-serif" font-size="11.5">• MatchEscrow PDA ["match", host, match_id] (285 B)</text>
+  <text x="82" y="516" fill="#DFC8A2" font-family="system-ui, sans-serif" font-size="11.5">• TradeOffer PDA ["trade", match, trade_id] (126 B)</text>
+  <text x="82" y="534" fill="#9AE6B4" font-family="system-ui, sans-serif" font-size="11.5">• Verifies final_board_hash (SHA-256) &amp; pays winner atomically</text>
+
+  <!-- Program B: catan_game -->
+  <rect x="572" y="430" width="484" height="136" rx="12" fill="#13251E" stroke="#4D9E72" stroke-width="1.5" />
+  <text x="590" y="456" fill="#FAF2E1" font-family="system-ui, sans-serif" font-size="15" font-weight="800">Program 2: catan_game (SPL Resource Economy)</text>
+  <text x="590" y="476" fill="#6EE7B7" font-family="ui-monospace, Consolas, monospace" font-size="11.5">ID: 7auM1HgjALeew8sG7bgq4Gs2jrJHCb8XXBPHaPxjzSnK</text>
+  <text x="590" y="498" fill="#D4EDE0" font-family="system-ui, sans-serif" font-size="11.5">• Partida PDA: EeFhdLSyn7pVQQ9Cz8uWWjjJ86viJmvLhy6G7C4GMW6T</text>
+  <text x="590" y="516" fill="#D4EDE0" font-family="system-ui, sans-serif" font-size="11.5">• 5 SPL Mints &amp; Bank Vault PDAs (fixed supply: 19 per resource)</text>
+  <text x="590" y="534" fill="#A7F3D0" font-family="system-ui, sans-serif" font-size="11.5">• Cards live in Players' Phantom ATAs (registrar, repartir, construir, 4:1)</text>
+
+  <!-- Connector Arrows -->
+  <line x1="362" y1="210" x2="402" y2="210" stroke="#7DD3FC" stroke-width="2.5" marker-end="url(#arrowSky)" />
+  <line x1="362" y1="290" x2="402" y2="290" stroke="#6EE7B7" stroke-width="2.5" marker-end="url(#arrowMint)" />
+  <line x1="726" y1="290" x2="766" y2="290" stroke="#6EE7B7" stroke-width="2.5" marker-end="url(#arrowMint)" />
+  <line x1="202" y1="342" x2="202" y2="382" stroke="#F2C675" stroke-width="2.5" marker-end="url(#arrowGold)" />
+  <path d="M 300 342 L 300 364 L 814 364 L 814 382" fill="none" stroke="#6EE7B7" stroke-width="2.5" marker-end="url(#arrowMint)" />
+  <path d="M 920 106 L 920 88 L 220 88 L 220 104" fill="none" stroke="#6EE7B7" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrowMint)" />
+</svg>
