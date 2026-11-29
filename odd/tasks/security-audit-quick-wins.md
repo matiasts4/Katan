@@ -39,12 +39,43 @@ Out of scope (needs program redeploy or protocol redesign, tracked in the audit)
   - `contratos/scripts/importar-phantom.mjs` really hides the typed key (raw mode whenever stdin is a TTY) and resolves the home directory with `os.homedir()`.
   - `README.md` describes the real trust model (host-settled escrow, host-authoritative game state) instead of claiming trustless settlement.
 
+- **S6 — Ranking integrity (review N-01, N-02, N-05, N-06, N-13; supersedes the S3 de-dup rule)**:
+  - A `ranked_matches` ledger keyed by `match_pda` (RLS on, no policies) is the only de-dup source. One SQL function, `katan_record_ranked_match`, inserts the PDA and updates the leaderboard in one transaction (`on conflict do nothing`; atomic increments). The in-memory store checks and claims the PDA with no `await` in between.
+  - `finish` ranks first, then marks the room `finished`. If the PDA is already ranked by the same room the call is an idempotent success; if by another room, the room is finished with `"leaderboardSkipped": "already_recorded"` and nothing is counted again.
+  - RPC failures (`rpc_error`, `program_not_configured`) answer `503`; every non-success carries a machine `code`. `winnerWallet` is optional and never used as `actor_wallet` when a verified winner exists.
+  - `matchPda` can only be set at creation: `join`/`sync` with `matchPda` → `400`. `sync` cannot set `status: "finished"` (`400`). `join`/`sync`/`cancel` on a `finished`/`cancelled` room → `409`.
+  - `POST` with the code of a `finished`/`cancelled` room replaces it (and its events) so demo codes like `KATAN1` can be reused; open/active rooms still conflict.
+  - The client retries `finish` up to 3 times with backoff on `503` or `not_finished`; `VictoryModal` shows the error and a "Reintentar registro" button instead of failing silently.
+
+- **S7 — Bot-voice input is rebuilt, not trusted (review N-03, N-09, N-15 for bot-voice; audit A-03)**:
+  - Request bodies over 512 KB → `413`.
+  - The server rebuilds the board with `generateBoard(mode, seed)` and copies from the client only per-id `building` (`settlement`/`city` + known player id), `roadOwnerId` (known player id), and a known `robberHexId`. Unknown ids are dropped, so the longest-road DFS only ever sees the canonical 30/72-edge graph.
+  - `victoryTarget` is derived from `mode` (5/10). `turnNumber`, `seed`, `currentPlayerIndex`, every player counter and resource count must be integers within fixed ranges, player ids must match `^[A-Za-z0-9_-]{1,64}$`, else `400`. A trade proposal's `proposerId` must be a player id and its amounts integers 0–19.
+
+- **S8 — Abuse and exposure limits (review N-04, N-10, N-11, N-14, N-15)**:
+  - Client IP comes from `x-vercel-forwarded-for`, then `x-real-ip`, then the first `x-forwarded-for` hop; keys are truncated to 64 chars. On top of 20/min per client, a global cap of 120/min per instance protects credits even with spoofed IPs. The limiter map is capped at 5,000 keys (oldest evicted).
+  - `/api/rooms` rejects request bodies over 512 KB (`413`) and caps `sync` `payload`/`action` at 16 KB, `eventType` at 64 chars and wallet strings at 64 chars (`400`).
+  - The `anon` role can no longer read `rooms.state_json` (column-level grant); the client's Postgres Changes handler re-fetches the room through `/api/rooms?code=` instead of reading `state_json` from the change payload. Per-recipient filtering of hidden cards remains **not mitigated** (documented).
+  - The host assigns the guest wallet once; later `player_joined` events never overwrite it, and when the match has an escrow only a wallet present in the on-chain `players` is accepted.
+  - The server warns once when `NEXT_PUBLIC_SUPABASE_URL` is set without `SUPABASE_SERVICE_ROLE_KEY`.
+
+- **S9 — Honest docs and demo UX (review N-07, N-08, N-12, N-16, N-17)**:
+  - README judge guide: option A (1vBot) no longer promises a leaderboard update; ranking is demonstrated with option B plus escrow. The trust model states the ranking reflects on-chain settlements of 2+ wallet matches and is not Sybil-resistant. The lobby empty-state text and `docs/architecture-and-playbook.md` stop calling settlement "trustless" or promising ranking for every match.
+  - Closing a room without escrow never depends on a payout recipient: the "Registrar partida" button always works for a finished game; on-chain settlement stays blocked with its reason when `payout.kind === "blocked"`.
+  - The bot only requests ElevenLabs voice for highlighted events (robber, victory, trade, city/settlement/dev card); routine actions use the written quote only.
+  - `importar-phantom.mjs` pauses stdin after reading the key.
+
 ## Tasks
 
 - `T1` (`S1`, `inline`, `done`, Unit 1 — Supabase least privilege): Enabled RLS with idempotent select-only policies for `anon`/`authenticated` on the 3 tables (`supabase/schema.sql`); `getSupabaseAdminClient()` now requires the service role key (`src/lib/supabase.ts`). RED→GREEN: `src/lib/__tests__/supabaseAdmin.test.ts`; `npm test` 114/114. SQL checked by readback (not executed against a Supabase project).
 - `T2` (`S2`, `inline`, `done`, Unit 2 — bot-voice limits): Added `src/lib/botVoiceGuards.ts` (sliding-window limiter 20/60 s per IP, `getClientIp`, `sanitizePlayerName`, `capTranscript`, `exceedsGameStateLimits`) and wired it into `src/app/api/bot-voice/route.ts`; client `voiceId` is now ignored (existing test updated to the server default voice). RED→GREEN: `src/lib/__tests__/botVoiceGuards.test.ts` + 3 route tests in `api-and-realtime.test.ts`; `npm test` 121/121, `typecheck` clean.
 - `T3` (`S3, S4`, `inline`, `done`, Unit 3 — verified results & payout): Added `src/lib/matchVerification.ts` (`loadMatchEscrow` via RPC + owner check, `decodeMatchEscrowAccount` with the Anchor coder, `checkFinishedEscrow`) and rewrote `finish` in `src/app/api/rooms/route.ts` to rank only verified PvP escrows (409 on unverifiable, unfinished, foreign-host, or reused PDAs; `leaderboardSkipped` for demo/solo). Added `src/lib/payout.ts` (`resolvePayoutRecipient`) and wired it into `VictoryModal` (refund label, blocked reason, honest ranking message); `finishRoomMatch` now forwards `leaderboardSkipped`. Existing ranking test now seeds on-chain escrows (GAME04 became a 2-player match because solo matches no longer rank). RED→GREEN: `matchVerification.test.ts`, `payout.test.ts`, 5 route tests; `npm test` 135/135, `typecheck` clean. Not exercised against live Devnet RPC.
 - `T4` (`S5`, `inline`, `done`, Unit 4 — hardening): Security headers in `next.config.mjs` (observed on `next start` via `curl -I`); `/api/rooms` 500s are generic and logged server-side, `stateJson` > 256 KB → 413, listings drop `state_json` (`src/app/api/rooms/route.ts`); `importar-phantom.mjs` enables raw mode on any TTY and uses `os.homedir()` (`node --check` OK; hidden input not exercised interactively); README trust model + RLS/service-key note. RED→GREEN: 3 tests in `api-and-realtime.test.ts`; `npm test` 138/138, `typecheck` clean, `npm run build` OK.
+
+- `T5` (`S6`, `inline`, `done`, Unit 5 — ranking integrity): `ranked_matches` + `katan_record_ranked_match()` in `supabase/schema.sql`; `recordRankedMatch` (sync claim in memory, RPC in Supabase) and `deleteClosedRoom` in `src/lib/supabase.ts`; `finish` ranks before closing, is idempotent per room, returns `already_recorded`/`503`+`code`; `join`/`sync` reject `matchPda`, `sync` cannot finish or touch closed rooms, closed codes are reusable (`src/app/api/rooms/route.ts`). Client retries transient failures (`src/lib/multiplayer.ts`) and `VictoryModal` shows the error with "Reintentar registro"; closing a room without escrow no longer depends on the payout recipient (also covers S9's N-08 item). Tests: replay via `sync`, cross-room reuse, 10 concurrent finishes behind a barrier (1 win), 503, closed-code reuse, client retry, and real `loadMatchEscrow` against a stubbed `Connection.getAccountInfo` (owner/not-found/bad address/RPC error/garbage/unconfigured); the ranking fixture now sends wrong client winners/pots. `npm test` 147/147. SQL function not executed against Postgres.
+- `T6` (`S7`, `inline`, `pending`, Unit 6 — bot-voice state rebuild): `src/lib/botVoiceState.ts` normalizer + body cap, tests with hostile numeric fields and dense graphs. `T2` reopened: names-only sanitizing left numeric text injection (review N-03).
+- `T7` (`S8`, `inline`, `pending`, Unit 7 — abuse/exposure limits): limiter IP/global cap/LRU, rooms body/field caps, column grant + client re-fetch, guest-seat lock, missing-service-key warning.
+- `T8` (`S9`, `inline`, `pending`, Unit 8 — docs & demo UX): README/lobby/playbook texts, modal close-room path, voice only on highlights, stdin pause, review report committed.
 
 ## Log
 
@@ -58,3 +89,8 @@ Out of scope (needs program redeploy or protocol redesign, tracked in the audit)
   - Running count: ~1,190 authored changed lines (17 files, mostly tests) vs. the ~450 forecast; T3 grew with the route tests and the rewritten ranking fixture. Under `ask-on-risk`, the chain strategy (`stacked-to-main` or `feature-branch-chain`) is asked only when publishing; nothing is pushed.
   - Not verified: RLS SQL against a real Supabase project, `loadMatchEscrow` against live Devnet RPC, and the hidden-input fix in an interactive terminal.
   - Behavior changes for the team: solo-vs-bot and local-demo matches no longer rank; the client `voiceId` is ignored; `GET /api/rooms` listings no longer include `state_json`; the server needs `SUPABASE_SERVICE_ROLE_KEY` to persist.
+
+- **L3 (2026-11-28 — Verbatim request after independent review)**:
+  > corrige todo
+  - Independent review (`docs/REVISION_ARREGLOS_AUDITORIA.md`, Sonnet, high effort) reproduced unlimited ranking replay via `sync`, concurrent `finish` double counting, and free text reaching TTS through numeric fields; it also found doc/UX regressions. Added S6–S9 and T5–T8; reopened T2 and T3.
+  - Still out of scope (need program redeploy or protocol redesign): K-01…K-04, M-01 message signing, M-02, C-01, C-02, Sybil-resistant ranking (N-12, documented instead), and per-recipient hidden-state filtering (N-10, partially mitigated).

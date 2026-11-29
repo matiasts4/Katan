@@ -60,6 +60,8 @@ export function VictoryModal({
   const [leaderboardSaved, setLeaderboardSaved] = useState(false);
   const [rankingSkipped, setRankingSkipped] = useState(false);
   const [savingLeaderboard, setSavingLeaderboard] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [settleSignature, setSettleSignature] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showTable, setShowTable] = useState(false);
 
@@ -91,10 +93,15 @@ export function VictoryModal({
     boardHashBytes !== null;
 
   async function persistMatchLeaderboard(txSignature?: string | null) {
-    if (!winner || payout.kind === "blocked") return null;
+    if (!winner) return null;
     // The server re-reads the result from the on-chain escrow; this wallet is
-    // only the claimed recipient recorded in the match event log.
-    const winnerPubkey = payout.wallet;
+    // only the claim kept in the event log, so closing a room never depends on
+    // having a valid payout recipient.
+    const winnerPubkey =
+      payout.kind !== "blocked"
+        ? payout.wallet
+        : wallet.publicKey?.toBase58() || state.players[0]?.walletAddress || "";
+    if (!winnerPubkey) return null;
     const hostWallet =
       state.players[0]?.walletAddress ||
       wallet.publicKey?.toBase58() ||
@@ -125,7 +132,10 @@ export function VictoryModal({
       });
       if (saved) {
         setLeaderboardSaved(true);
+        setSaveFailed(false);
         setRankingSkipped(Boolean(saved.leaderboardSkipped));
+      } else {
+        setSaveFailed(true);
       }
       return saved;
     } finally {
@@ -150,6 +160,7 @@ export function VictoryModal({
         finalBoardHash: boardHashBytes,
       });
       setExplorerUrl(res.explorerUrl);
+      setSettleSignature(res.signature);
       await persistMatchLeaderboard(res.signature);
     } catch (err) {
       setErrorMsg(translateKatanSolanaError(err));
@@ -479,12 +490,32 @@ export function VictoryModal({
               )
             )}
 
+            {saveFailed && !leaderboardSaved && (
+              <div className="rounded-lg border border-[#E3A09E] bg-[#FBE6E5] p-3 text-xs font-medium text-[#921D1A]">
+                {explorerUrl
+                  ? "La liquidación en Solana quedó hecha, pero no se pudo registrar el resultado. Reintenta en unos segundos."
+                  : "No se pudo registrar la partida. Reintenta en unos segundos."}
+              </div>
+            )}
+
             {leaderboardSaved ? (
               <div className="rounded-lg border border-[#A5D3B3] bg-[#E5F4EA] px-3 py-2 text-center text-xs font-bold text-[#1C5C36]">
                 {rankingSkipped
                   ? "Partida cerrada. Solo las partidas multijugador liquidadas en Solana suman al Ranking."
                   : "Resultado verificado on-chain y guardado en el Ranking Devnet ✅"}
               </div>
+            ) : explorerUrl && saveFailed ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                disabled={savingLeaderboard}
+                onClick={() => void persistMatchLeaderboard(settleSignature)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {savingLeaderboard ? "Registrando..." : "Reintentar registro"}
+              </Button>
             ) : (
               !canSettleOnChain &&
               wallet.publicKey && (

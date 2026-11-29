@@ -752,9 +752,9 @@ describe("Katan API Routes & Supabase Realtime", () => {
         makeJsonNextRequest("/api/rooms", "PATCH", {
           code: "GAME01",
           operation: "finish",
-          winnerWallet: "WalletBeta",
+          winnerWallet: "WalletGamma",
           participantWallets: ["WalletAlpha", "WalletBeta"],
-          potLamports: 2_000_000,
+          potLamports: 77,
           txSignature: "sig-finish-1",
           finalBoardHash: finalHashHex,
           stateJson: { ...sampleState, phase: "finished", winnerId: "human1" },
@@ -809,9 +809,9 @@ describe("Katan API Routes & Supabase Realtime", () => {
         makeJsonNextRequest("/api/rooms", "PATCH", {
           code: "GAME02",
           operation: "finish",
-          winnerWallet: "WalletAlpha",
+          winnerWallet: "WalletGamma",
           participantWallets: ["WalletAlpha", "WalletGamma"],
-          potLamports: 5_000_000,
+          potLamports: 88,
           txSignature: "sig-finish-2",
           finalBoardHash: "b".repeat(64),
         }),
@@ -832,9 +832,9 @@ describe("Katan API Routes & Supabase Realtime", () => {
         makeJsonNextRequest("/api/rooms", "PATCH", {
           code: "GAME03",
           operation: "finish",
-          winnerWallet: "WalletBeta",
+          winnerWallet: "WalletGamma",
           participantWallets: ["WalletBeta", "WalletGamma"],
-          potLamports: 1_000_000,
+          potLamports: 99,
           txSignature: "sig-finish-3",
           finalBoardHash: "c".repeat(64),
         }),
@@ -855,9 +855,9 @@ describe("Katan API Routes & Supabase Realtime", () => {
         makeJsonNextRequest("/api/rooms", "PATCH", {
           code: "GAME04",
           operation: "finish",
-          winnerWallet: "WalletDelta",
+          winnerWallet: "WalletGamma",
           participantWallets: ["WalletDelta", "WalletGamma"],
-          potLamports: 9_000_000,
+          potLamports: 111,
           txSignature: "sig-finish-4",
           finalBoardHash: "d".repeat(64),
         }),
@@ -1026,16 +1026,148 @@ describe("Katan API Routes & Supabase Realtime", () => {
       expect(await leaderboard()).toEqual([]);
     });
 
-    it("rejects reusing a match PDA that another finished room already recorded", async () => {
+    it("never counts a match PDA twice, even from another room (S6)", async () => {
       onChainEscrows.set("PdaDup", finishedEscrow("Host", ["Host", "Guest"], "Guest", 1_000_000));
       await createRoom("DUP001", { hostWallet: "Host", matchPda: "PdaDup" });
       await createRoom("DUP002", { hostWallet: "Host", matchPda: "PdaDup" });
 
       expect((await finish("DUP001")).status).toBe(200);
-      expect((await finish("DUP002")).status).toBe(409);
+      const second = await finish("DUP002");
+      expect(second.status).toBe(200);
+      const secondBody = (await second.json()) as { leaderboardSkipped?: string };
+      expect(secondBody.leaderboardSkipped).toBe("already_recorded");
 
       const guest = (await leaderboard()).find((e) => e.wallet_address === "Guest");
       expect(guest?.wins).toBe(1);
+    });
+
+    it("blocks the sync replay: closed rooms stay closed and sync cannot finish or re-point rooms (S6)", async () => {
+      onChainEscrows.set("PdaReplay", finishedEscrow("Host", ["Host", "Guest"], "Guest", 1_000_000));
+      await createRoom("RPLY01", { hostWallet: "Host", matchPda: "PdaReplay" });
+      expect((await finish("RPLY01")).status).toBe(200);
+
+      const sync = (body: Record<string, unknown>) =>
+        patchRooms(
+          makeJsonNextRequest("/api/rooms", "PATCH", {
+            code: "RPLY01",
+            operation: "sync",
+            ...body,
+          }),
+        );
+      expect((await sync({ status: "active" })).status).toBe(409);
+      expect((await sync({ matchPda: null })).status).toBe(409);
+      expect((await finish("RPLY01")).status).toBe(409);
+
+      await createRoom("RPLY02", { hostWallet: "Host" });
+      expect((await patchRooms(
+        makeJsonNextRequest("/api/rooms", "PATCH", {
+          code: "RPLY02",
+          operation: "sync",
+          matchPda: null,
+        }),
+      )).status).toBe(400);
+      expect((await patchRooms(
+        makeJsonNextRequest("/api/rooms", "PATCH", {
+          code: "RPLY02",
+          operation: "sync",
+          status: "finished",
+        }),
+      )).status).toBe(400);
+      expect((await patchRooms(
+        makeJsonNextRequest("/api/rooms", "PATCH", {
+          code: "RPLY02",
+          operation: "join",
+          playerWallet: "Guest",
+          matchPda: "PdaReplay",
+        }),
+      )).status).toBe(400);
+
+      const guest = (await leaderboard()).find((e) => e.wallet_address === "Guest");
+      expect(guest?.wins).toBe(1);
+    });
+
+    it("counts a match exactly once under concurrent finishes (S6)", async () => {
+      onChainEscrows.set("PdaRace", finishedEscrow("Host", ["Host", "Guest"], "Guest", 1_000_000));
+      const codes = Array.from({ length: 8 }, (_, i) => `RACE0${i}`);
+      for (const code of codes) {
+        await createRoom(code, { hostWallet: "Host", matchPda: "PdaRace" });
+      }
+
+      // Every request is inside verification before any of them ranks.
+      let release!: () => void;
+      const barrier = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let waiting = 0;
+      loadMatchEscrowMock.mockImplementation(async (matchPda: string) => {
+        waiting += 1;
+        if (waiting === codes.length + 2) release();
+        await barrier;
+        return { ok: true as const, escrow: onChainEscrows.get(matchPda)! };
+      });
+
+      const responses = await Promise.all([
+        ...codes.map((code) => finish(code)),
+        finish("RACE00"),
+        finish("RACE00"),
+      ]);
+      for (const res of responses) {
+        expect([200, 409]).toContain(res.status);
+      }
+
+      const guest = (await leaderboard()).find((e) => e.wallet_address === "Guest");
+      expect(guest?.wins).toBe(1);
+      expect(guest?.total_sol_won_lamports).toBe(2_000_000);
+    });
+
+    it("answers 503 with a code when the RPC fails, leaving the room open (S6)", async () => {
+      await createRoom("RPC001", { hostWallet: "Host", matchPda: "PdaRpc" });
+      loadMatchEscrowMock.mockResolvedValueOnce({ ok: false, reason: "rpc_error" });
+
+      const res = await finish("RPC001");
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as { code?: string };
+      expect(body.code).toBe("rpc_error");
+
+      const detail = await getRooms(makeGetNextRequest("/api/rooms?code=RPC001"));
+      const json = (await detail.json()) as { room: { status: string } };
+      expect(json.room.status).toBe("open");
+    });
+
+    it("lets a closed room code be reused as a fresh room without its old events (S6)", async () => {
+      await createRoom("KATAN1", { hostWallet: "Host" });
+      expect((await finish("KATAN1")).status).toBe(200);
+
+      const reused = await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code: "KATAN1",
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+        }),
+      );
+      expect(reused.status).toBe(201);
+
+      const detail = await getRooms(makeGetNextRequest("/api/rooms?code=KATAN1"));
+      const json = (await detail.json()) as {
+        room: { status: string };
+        events: Array<{ event_type: string }>;
+      };
+      expect(json.room.status).toBe("open");
+      expect(json.events.map((e) => e.event_type)).toEqual(["ROOM_CREATED"]);
+
+      await createRoom("OPEN99", { hostWallet: "Host" });
+      const conflict = await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code: "OPEN99",
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+        }),
+      );
+      expect(conflict.status).toBe(409);
     });
   });
 

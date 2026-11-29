@@ -262,6 +262,34 @@ export async function fetchLeaderboard(limit = 5): Promise<LeaderboardEntry[]> {
   }
 }
 
+const FINISH_RETRY_DELAYS_MS = [1_500, 3_000, 6_000];
+const TRANSIENT_FINISH_CODES = new Set([
+  "rpc_error",
+  "program_not_configured",
+  "not_finished",
+  "not_found",
+]);
+
+function sendFinish(body: string): Promise<Response> {
+  return fetch("/api/rooms", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+}
+
+async function isTransientFinishFailure(res: Response): Promise<boolean> {
+  if (res.status === 503) return true;
+  if (res.status !== 409) return false;
+  try {
+    // The body of a failed finish is not needed afterwards, so it is safe to consume.
+    const data = (await res.json()) as { code?: string };
+    return typeof data.code === "string" && TRANSIENT_FINISH_CODES.has(data.code);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Registra el cierre de una partida y actualiza el Leaderboard de Supabase.
  * Si no existe `roomCode` (ej. partida 1vBot sin sala previa), crea primero
@@ -279,6 +307,8 @@ export async function finishRoomMatch(params: {
   txSignature?: string | null;
   finalBoardHash?: string | null;
   stateJson?: GameState | null;
+  /** Waits before each retry of a transient verification failure. */
+  retryDelaysMs?: number[];
 }): Promise<{
   roomCode: string;
   leaderboard: LeaderboardEntry[];
@@ -311,20 +341,23 @@ export async function finishRoomMatch(params: {
       code = created.room.code;
     }
 
-    const finishRes = await fetch("/api/rooms", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        operation: "finish",
-        code,
-        winnerWallet: params.winnerWallet,
-        participantWallets: params.participantWallets,
-        potLamports: safePot,
-        txSignature: params.txSignature ?? null,
-        finalBoardHash: params.finalBoardHash ?? null,
-        stateJson: params.stateJson ?? null,
-      }),
+    const finishBody = JSON.stringify({
+      operation: "finish",
+      code,
+      winnerWallet: params.winnerWallet,
+      txSignature: params.txSignature ?? null,
+      finalBoardHash: params.finalBoardHash ?? null,
+      stateJson: params.stateJson ?? null,
     });
+    // Right after finish_match the RPC may still report the escrow as active,
+    // or rate-limit us: retry those cases instead of losing the result.
+    const delays = params.retryDelaysMs ?? FINISH_RETRY_DELAYS_MS;
+    let finishRes = await sendFinish(finishBody);
+    for (const delay of delays) {
+      if (finishRes.ok || !(await isTransientFinishFailure(finishRes))) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      finishRes = await sendFinish(finishBody);
+    }
     if (!finishRes.ok) return null;
     const finished = (await finishRes.json()) as {
       leaderboard?: LeaderboardEntry[] | null;

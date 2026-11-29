@@ -3,15 +3,17 @@ import type { GameMode, GameState } from "@/game/types";
 import {
   appendMatchEvent,
   createRoomRecord,
+  deleteClosedRoom,
   getLeaderboard,
   getRoomByCode,
   isRoomStatus,
   listMatchEvents,
   listRooms,
   normalizeRoomCode,
-  recordMatchResult,
+  recordRankedMatch,
   RoomConflictError,
   updateRoomRecord,
+  type LeaderboardRecord,
   type RoomRecord,
   type UpdateRoomPatch,
 } from "@/lib/supabase";
@@ -31,6 +33,18 @@ const ROOM_CODE_REGEX = /^[A-Z0-9]{6}$/;
 function jsonError(error: string, status: number): NextResponse {
   return NextResponse.json({ error }, { status });
 }
+
+/** Error with a machine-readable `code` so clients can decide whether to retry. */
+function jsonErrorWithCode(
+  error: string,
+  status: number,
+  code: string,
+): NextResponse {
+  return NextResponse.json({ error, code }, { status });
+}
+
+const MATCH_PDA_IMMUTABLE =
+  "matchPda can only be set when the room is created.";
 
 function isPlainObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -266,7 +280,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     if (requestedCode) {
       const existing = await getRoomByCode(requestedCode);
-      if (existing) {
+      // A closed room's code can be reused (demo codes like KATAN1); its old
+      // events go with it. Rankings live in ranked_matches, not in the room.
+      const reusable =
+        existing !== null &&
+        (existing.status === "finished" || existing.status === "cancelled") &&
+        (await deleteClosedRoom(requestedCode));
+      if (existing && !reusable) {
         return jsonError(`Room ${requestedCode} already exists.`, 409);
       }
     }
@@ -317,9 +337,8 @@ async function handleJoinOperation(
     );
   }
 
-  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
-  if (!matchPdaResult.ok) {
-    return jsonError(matchPdaResult.error, 400);
+  if (body.matchPda !== undefined) {
+    return jsonError(MATCH_PDA_IMMUTABLE, 400);
   }
 
   const txSigResult = readOptionalNullableString(
@@ -346,7 +365,6 @@ async function handleJoinOperation(
 
   const patch: UpdateRoomPatch = {
     status: nextStatus,
-    ...(matchPdaResult.provided ? { match_pda: matchPdaResult.value } : {}),
     ...(stateResult.provided ? { state_json: stateResult.value } : {}),
   };
 
@@ -371,9 +389,12 @@ async function handleSyncOperation(
   room: RoomRecord,
   body: JsonObject,
 ): Promise<NextResponse> {
-  const matchPdaResult = readOptionalNullableString(body.matchPda, "matchPda");
-  if (!matchPdaResult.ok) {
-    return jsonError(matchPdaResult.error, 400);
+  if (room.status === "finished" || room.status === "cancelled") {
+    return jsonError(`Room ${room.code} is already '${room.status}'.`, 409);
+  }
+
+  if (body.matchPda !== undefined) {
+    return jsonError(MATCH_PDA_IMMUTABLE, 400);
   }
 
   const txSigResult = readOptionalNullableString(
@@ -395,26 +416,26 @@ async function handleSyncOperation(
       400,
     );
   }
+  if (body.status === "finished") {
+    return jsonError(
+      "sync cannot finish a room; use the finish operation.",
+      400,
+    );
+  }
 
   const actorWallet = readNonEmptyString(body.actorWallet);
   const customEventType = readNonEmptyString(body.eventType);
   const hasEventToAppend =
     actorWallet !== null && (customEventType !== null || body.action !== undefined);
 
-  if (
-    !stateResult.provided &&
-    body.status === undefined &&
-    !matchPdaResult.provided &&
-    !hasEventToAppend
-  ) {
+  if (!stateResult.provided && body.status === undefined && !hasEventToAppend) {
     return jsonError(
-      "sync requires stateJson, status, matchPda, or actorWallet + eventType.",
+      "sync requires stateJson, status, or actorWallet + eventType.",
       400,
     );
   }
 
   const patch: UpdateRoomPatch = {
-    ...(matchPdaResult.provided ? { match_pda: matchPdaResult.value } : {}),
     ...(body.status !== undefined && isRoomStatus(body.status)
       ? { status: body.status }
       : {}),
@@ -447,15 +468,14 @@ async function handleFinishOperation(
   room: RoomRecord,
   body: JsonObject,
 ): Promise<NextResponse> {
-  const winnerWallet = readNonEmptyString(body.winnerWallet);
-  if (!winnerWallet) {
-    return jsonError("winnerWallet is required for finish operation.", 400);
-  }
+  // Only a claim kept in the event log; never trusted for the ranking.
+  const claimedWinnerWallet = readNonEmptyString(body.winnerWallet);
 
   if (room.status === "finished" || room.status === "cancelled") {
-    return jsonError(
+    return jsonErrorWithCode(
       `Room ${room.code} is already '${room.status}'.`,
       409,
+      "room_closed",
     );
   }
 
@@ -483,36 +503,56 @@ async function handleFinishOperation(
   // The client-supplied winnerWallet, participantWallets and potLamports are
   // never trusted for the leaderboard: results come from the on-chain escrow.
   let verified: MatchEscrowSnapshot | null = null;
-  let leaderboardSkipped: "no_onchain_match" | "solo_match" | null = null;
+  let leaderboardSkipped:
+    | "no_onchain_match"
+    | "solo_match"
+    | "already_recorded"
+    | null = null;
+  let leaderboard: LeaderboardRecord[] | null = null;
 
   if (!room.match_pda) {
     leaderboardSkipped = "no_onchain_match";
   } else {
     const loaded = await loadMatchEscrow(room.match_pda);
     if (!loaded.ok) {
-      return jsonError(
+      const transient =
+        loaded.reason === "rpc_error" ||
+        loaded.reason === "program_not_configured";
+      return jsonErrorWithCode(
         `Cannot verify the on-chain match for room ${room.code} (${loaded.reason}).`,
-        409,
+        transient ? 503 : 409,
+        loaded.reason,
       );
     }
     const check = checkFinishedEscrow(loaded.escrow, room.host_wallet);
     if (!check.ok) {
-      return jsonError(
+      return jsonErrorWithCode(
         `On-chain match for room ${room.code} is not a settled match of this host (${check.reason}).`,
         409,
-      );
-    }
-    const finishedRooms = await listRooms("finished");
-    if (finishedRooms.some((other) => other.match_pda === room.match_pda)) {
-      return jsonError(
-        `Match ${room.match_pda} was already recorded by another room.`,
-        409,
+        check.reason,
       );
     }
     if (loaded.escrow.playerCount < 2) {
       leaderboardSkipped = "solo_match";
     } else {
       verified = loaded.escrow;
+      // Rank BEFORE closing the room: the ledger claim is atomic, so replays
+      // and concurrent requests can never count this escrow twice.
+      const outcome = await recordRankedMatch({
+        matchPda: room.match_pda,
+        roomCode: room.code,
+        winnerWallet: verified.winner,
+        participantWallets: verified.players,
+        potLamports: verified.stakeLamports * verified.playerCount,
+      });
+      if (outcome.status === "recorded") {
+        leaderboard = outcome.leaderboard;
+      } else if (outcome.roomCode === room.code) {
+        // Retry of this same room after a partial failure: idempotent.
+        leaderboard = await getLeaderboard();
+      } else {
+        leaderboardSkipped = "already_recorded";
+      }
     }
   }
 
@@ -525,10 +565,10 @@ async function handleFinishOperation(
 
   await appendMatchEvent({
     room_code: room.code,
-    actor_wallet: winnerWallet,
+    actor_wallet: verified?.winner ?? room.host_wallet,
     event_type: "MATCH_FINISHED",
     payload_json: {
-      claimedWinnerWallet: winnerWallet,
+      claimedWinnerWallet,
       verifiedWinnerWallet: verified?.winner ?? null,
       finalBoardHash: boardHashResult.value,
       leaderboardSkipped,
@@ -536,21 +576,12 @@ async function handleFinishOperation(
     tx_signature: txSigResult.value,
   });
 
-  if (!verified) {
-    return NextResponse.json(
-      { room: updatedRoom, leaderboard: null, leaderboardSkipped },
-      { status: 200 },
-    );
-  }
-
-  const leaderboard = await recordMatchResult({
-    winnerWallet: verified.winner,
-    participantWallets: verified.players,
-    potLamports: verified.stakeLamports * verified.playerCount,
-  });
-
   return NextResponse.json(
-    { room: updatedRoom, leaderboard },
+    {
+      room: updatedRoom,
+      leaderboard,
+      ...(leaderboardSkipped ? { leaderboardSkipped } : {}),
+    },
     { status: 200 },
   );
 }

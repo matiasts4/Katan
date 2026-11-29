@@ -97,6 +97,8 @@ interface MemoryRoomStore {
   rooms: Map<string, RoomRecord>;
   events: MatchEventRecord[];
   leaderboard: Map<string, LeaderboardRecord>;
+  /** match_pda → room code that ranked it (mirror of `ranked_matches`). */
+  rankedMatches: Map<string, string>;
   nextEventId: number;
 }
 
@@ -107,6 +109,7 @@ function getMemoryStore(): MemoryRoomStore {
   const globalObj = globalThis as Record<string, unknown>;
   const existing = globalObj[GLOBAL_STORE_KEY] as MemoryRoomStore | undefined;
   if (existing) {
+    existing.rankedMatches ??= new Map<string, string>();
     return existing;
   }
 
@@ -114,6 +117,7 @@ function getMemoryStore(): MemoryRoomStore {
     rooms: new Map<string, RoomRecord>(),
     events: [],
     leaderboard: new Map<string, LeaderboardRecord>(),
+    rankedMatches: new Map<string, string>(),
     nextEventId: 1,
   };
   globalObj[GLOBAL_STORE_KEY] = created;
@@ -139,6 +143,7 @@ export function resetMemoryRoomStore(): void {
   store.rooms.clear();
   store.events = [];
   store.leaderboard.clear();
+  store.rankedMatches.clear();
   store.nextEventId = 1;
 }
 
@@ -846,4 +851,127 @@ export async function recordMatchResult(
   }
 
   return getLeaderboard();
+}
+
+export interface RecordRankedMatchParams extends RecordMatchResultParams {
+  matchPda: string;
+  roomCode: string;
+}
+
+export type RankedMatchOutcome =
+  | { status: "recorded"; leaderboard: LeaderboardRecord[] }
+  | { status: "already_recorded"; roomCode: string };
+
+function applyResultToMemoryLeaderboard(
+  store: MemoryRoomStore,
+  winnerWallet: string,
+  participantWallets: string[],
+  potLamports: number,
+): void {
+  const wallets = new Set(
+    [...participantWallets, winnerWallet]
+      .map((wallet) => wallet.trim())
+      .filter((wallet) => wallet.length > 0),
+  );
+  for (const wallet of wallets) {
+    const existing = store.leaderboard.get(wallet);
+    const isWinner = wallet === winnerWallet;
+    store.leaderboard.set(wallet, {
+      wallet_address: wallet,
+      wins: (existing?.wins ?? 0) + (isWinner ? 1 : 0),
+      matches_played: (existing?.matches_played ?? 0) + 1,
+      total_sol_won_lamports:
+        (existing?.total_sol_won_lamports ?? 0) + (isWinner ? potLamports : 0),
+    });
+  }
+}
+
+/**
+ * Claims `matchPda` in the ranked-matches ledger and updates the leaderboard
+ * in one atomic step, so a settled match can never be counted twice — not by
+ * replaying it from another room, nor by concurrent `finish` requests.
+ */
+export async function recordRankedMatch(
+  params: RecordRankedMatchParams,
+): Promise<RankedMatchOutcome> {
+  const matchPda = params.matchPda.trim();
+  const roomCode = normalizeRoomCode(params.roomCode);
+  const winnerWallet = params.winnerWallet.trim();
+  if (!matchPda || !roomCode || !winnerWallet) {
+    throw new Error("matchPda, roomCode and winnerWallet are required.");
+  }
+  const potLamports = Math.max(
+    0,
+    Math.floor(Number.isFinite(params.potLamports) ? params.potLamports : 0),
+  );
+
+  const admin = getSupabaseAdminClient();
+  if (!admin) {
+    // Check and claim synchronously: no await between them.
+    const store = getMemoryStore();
+    const owner = store.rankedMatches.get(matchPda);
+    if (owner !== undefined) {
+      return { status: "already_recorded", roomCode: owner };
+    }
+    store.rankedMatches.set(matchPda, roomCode);
+    applyResultToMemoryLeaderboard(
+      store,
+      winnerWallet,
+      params.participantWallets,
+      potLamports,
+    );
+    return { status: "recorded", leaderboard: await getLeaderboard() };
+  }
+
+  const { data, error } = await admin.rpc("katan_record_ranked_match", {
+    p_match_pda: matchPda,
+    p_room_code: roomCode,
+    p_winner: winnerWallet,
+    p_participants: params.participantWallets,
+    p_pot: potLamports,
+  });
+  if (error) {
+    throw new Error(`Failed to record ranked match: ${error.message}`);
+  }
+
+  const result = (data ?? {}) as { recorded?: boolean; room_code?: string };
+  if (!result.recorded) {
+    return {
+      status: "already_recorded",
+      roomCode: normalizeRoomCode(String(result.room_code ?? "")),
+    };
+  }
+  return { status: "recorded", leaderboard: await getLeaderboard() };
+}
+
+/**
+ * Deletes a finished or cancelled room (and, by cascade, its events) so its
+ * code can be reused for a new match. Open or active rooms are never touched.
+ */
+export async function deleteClosedRoom(code: string): Promise<boolean> {
+  const normalizedCode = normalizeRoomCode(code);
+  if (!normalizedCode) return false;
+
+  const admin = getSupabaseAdminClient();
+  if (!admin) {
+    const store = getMemoryStore();
+    const room = store.rooms.get(normalizedCode);
+    if (!room || (room.status !== "finished" && room.status !== "cancelled")) {
+      return false;
+    }
+    store.rooms.delete(normalizedCode);
+    store.events = store.events.filter((e) => e.room_code !== normalizedCode);
+    return true;
+  }
+
+  const { data, error } = await admin
+    .from("rooms")
+    .delete()
+    .eq("code", normalizedCode)
+    .in("status", ["finished", "cancelled"])
+    .select("code");
+  if (error) {
+    throw new Error(`Failed to reset room ${normalizedCode}: ${error.message}`);
+  }
+  return Array.isArray(data) && data.length > 0;
 }

@@ -32,6 +32,17 @@ create table if not exists public.leaderboard (
   updated_at timestamptz not null default now()
 );
 
+-- Ledger of settled escrows already counted in the leaderboard. The primary
+-- key is the only de-duplication source: room status and match_pda on rooms
+-- are mutable through /api/rooms, so they cannot guard the ranking.
+create table if not exists public.ranked_matches (
+  match_pda text primary key,
+  room_code text not null,
+  winner_wallet text not null,
+  pot_lamports bigint not null default 0 check (pot_lamports >= 0),
+  recorded_at timestamptz not null default now()
+);
+
 -- Query performance indexes
 create index if not exists idx_rooms_status
   on public.rooms (status, updated_at desc);
@@ -72,6 +83,9 @@ alter table public.rooms enable row level security;
 alter table public.match_events enable row level security;
 alter table public.leaderboard enable row level security;
 
+-- ranked_matches has RLS and no policies: only the service role can use it.
+alter table public.ranked_matches enable row level security;
+
 drop policy if exists "katan_rooms_read" on public.rooms;
 create policy "katan_rooms_read" on public.rooms
   for select to anon, authenticated using (true);
@@ -83,6 +97,56 @@ create policy "katan_match_events_read" on public.match_events
 drop policy if exists "katan_leaderboard_read" on public.leaderboard;
 create policy "katan_leaderboard_read" on public.leaderboard
   for select to anon, authenticated using (true);
+
+-- Claim a settled escrow and update the leaderboard in ONE transaction.
+-- Returns {"recorded": true} the first time a match_pda is seen, otherwise
+-- {"recorded": false, "room_code": <room that ranked it>}. Increments are
+-- done in SQL, so concurrent results never lose an update.
+create or replace function public.katan_record_ranked_match(
+  p_match_pda text,
+  p_room_code text,
+  p_winner text,
+  p_participants text[],
+  p_pot bigint
+)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_owner text;
+begin
+  insert into public.ranked_matches (match_pda, room_code, winner_wallet, pot_lamports)
+  values (p_match_pda, p_room_code, p_winner, greatest(p_pot, 0))
+  on conflict (match_pda) do nothing;
+
+  if not found then
+    select room_code into v_owner from public.ranked_matches where match_pda = p_match_pda;
+    return jsonb_build_object('recorded', false, 'room_code', v_owner);
+  end if;
+
+  insert into public.leaderboard (wallet_address, wins, matches_played, total_sol_won_lamports)
+  select
+    w,
+    case when w = p_winner then 1 else 0 end,
+    1,
+    case when w = p_winner then greatest(p_pot, 0) else 0 end
+  from (
+    select distinct trim(x) as w
+    from unnest(coalesce(p_participants, '{}'::text[]) || p_winner) as x
+    where trim(x) <> ''
+  ) wallets
+  on conflict (wallet_address) do update set
+    wins = public.leaderboard.wins + excluded.wins,
+    matches_played = public.leaderboard.matches_played + 1,
+    total_sol_won_lamports = public.leaderboard.total_sol_won_lamports + excluded.total_sol_won_lamports;
+
+  return jsonb_build_object('recorded', true, 'room_code', p_room_code);
+end;
+$$;
+
+revoke all on function public.katan_record_ranked_match(text, text, text, text[], bigint)
+  from public, anon, authenticated;
 
 -- Supabase Realtime notes:
 -- 1. Live turn actions use ephemeral Broadcast channels named `room:<CODE>`
