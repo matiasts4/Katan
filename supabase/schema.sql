@@ -65,13 +65,32 @@ create trigger trg_leaderboard_updated_at
   for each row
   execute function public.katan_set_updated_at();
 
+-- Row Level Security: the public anon key ships in the browser bundle, so anon
+-- may only read. Every write goes through /api/rooms with the service role key,
+-- which bypasses RLS. There are intentionally no insert/update/delete policies.
+alter table public.rooms enable row level security;
+alter table public.match_events enable row level security;
+alter table public.leaderboard enable row level security;
+
+drop policy if exists "katan_rooms_read" on public.rooms;
+create policy "katan_rooms_read" on public.rooms
+  for select to anon, authenticated using (true);
+
+drop policy if exists "katan_match_events_read" on public.match_events;
+create policy "katan_match_events_read" on public.match_events
+  for select to anon, authenticated using (true);
+
+drop policy if exists "katan_leaderboard_read" on public.leaderboard;
+create policy "katan_leaderboard_read" on public.leaderboard
+  for select to anon, authenticated using (true);
+
 -- Supabase Realtime notes:
 -- 1. Live turn actions use ephemeral Broadcast channels named `room:<CODE>`
 --    (event: `game_action`), which require no database row writes per move.
 -- 2. Adding `rooms` and `match_events` to `supabase_realtime` below also
 --    enables optional Postgres Changes subscriptions for lobby/status updates.
--- 3. Server API routes (`/api/rooms`) use `SUPABASE_SERVICE_ROLE_KEY` when
---    configured; keep RLS policies strict if exposing tables directly to anon.
+-- 3. Server API routes (`/api/rooms`) require `SUPABASE_SERVICE_ROLE_KEY`;
+--    without it they use an in-memory store and never write with the anon key.
 do $$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then

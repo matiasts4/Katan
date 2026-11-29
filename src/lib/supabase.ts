@@ -274,9 +274,9 @@ export function getSupabaseClient(): SupabaseClient | null {
 
 export function getSupabaseAdminClient(): SupabaseClient | null {
   const url = getEnvTrimmed(process.env.NEXT_PUBLIC_SUPABASE_URL);
-  const key =
-    getEnvTrimmed(process.env.SUPABASE_SERVICE_ROLE_KEY) ??
-    getEnvTrimmed(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  // Server writes require the service role key. Never fall back to the public
+  // anon key: with RLS enabled it cannot write, and it must never need to.
+  const key = getEnvTrimmed(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!url || !key) {
     return null;
   }
