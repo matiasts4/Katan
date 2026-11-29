@@ -42,7 +42,7 @@ Out of scope (needs program redeploy or protocol redesign, tracked in the audit)
 ## Tasks
 
 - `T1` (`S1`, `inline`, `done`, Unit 1 — Supabase least privilege): Enabled RLS with idempotent select-only policies for `anon`/`authenticated` on the 3 tables (`supabase/schema.sql`); `getSupabaseAdminClient()` now requires the service role key (`src/lib/supabase.ts`). RED→GREEN: `src/lib/__tests__/supabaseAdmin.test.ts`; `npm test` 114/114. SQL checked by readback (not executed against a Supabase project).
-- `T2` (`S2`, `inline`, `pending`, Unit 2 — bot-voice limits): rate limiter, name sanitizer, transcript cap, server-only voice, size guard in `src/app/api/bot-voice/route.ts` (+ helper module) with tests first.
+- `T2` (`S2`, `inline`, `done`, Unit 2 — bot-voice limits): Added `src/lib/botVoiceGuards.ts` (sliding-window limiter 20/60 s per IP, `getClientIp`, `sanitizePlayerName`, `capTranscript`, `exceedsGameStateLimits`) and wired it into `src/app/api/bot-voice/route.ts`; client `voiceId` is now ignored (existing test updated to the server default voice). RED→GREEN: `src/lib/__tests__/botVoiceGuards.test.ts` + 3 route tests in `api-and-realtime.test.ts`; `npm test` 121/121, `typecheck` clean.
 - `T3` (`S3, S4`, `inline`, `pending`, Unit 3 — verified results & payout): on-chain `MatchEscrow` verification for `finish`, payout resolver and `VictoryModal` wiring, with tests first.
 - `T4` (`S5`, `inline`, `pending`, Unit 4 — hardening): headers, generic errors, state size cap, list without `state_json`, script fix, README trust model.
 

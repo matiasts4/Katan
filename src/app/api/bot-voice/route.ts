@@ -13,6 +13,13 @@ import {
   type TradeEvaluation,
   type TradeProposal,
 } from "@/game/types";
+import {
+  botVoiceRateLimiter,
+  capTranscript,
+  exceedsGameStateLimits,
+  getClientIp,
+  sanitizePlayerName,
+} from "@/lib/botVoiceGuards";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +78,16 @@ function isValidTradeProposal(value: unknown): value is TradeProposal {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const rate = botVoiceRateLimiter.check(getClientIp(request.headers));
+  if (!rate.allowed) {
+    const limited = jsonError(
+      "Too many voice requests. Try again in a moment.",
+      429,
+    );
+    limited.headers.set("Retry-After", String(rate.retryAfterSeconds));
+    return limited;
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await request.json();
@@ -92,6 +109,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isValidGameState(rawBody.gameState)) {
     return jsonError(
       "gameState must be a valid object containing board and a non-empty players array.",
+      400,
+    );
+  }
+
+  if (
+    exceedsGameStateLimits(
+      rawBody.gameState as unknown as {
+        players: unknown[];
+        board: Record<string, unknown>;
+      },
+    )
+  ) {
+    return jsonError(
+      "gameState exceeds the supported size (max 4 players and 19 hexes).",
       400,
     );
   }
@@ -123,7 +154,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const gameState = rawBody.gameState;
+  // Player names are client-controlled text that ends up spoken aloud.
+  const gameState: GameState = {
+    ...rawBody.gameState,
+    players: rawBody.gameState.players.map((player) => ({
+      ...player,
+      name: sanitizePlayerName(player.name),
+    })),
+  };
   const eventType = rawBody.eventType;
 
   const requestedBotId =
@@ -201,13 +239,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
+  transcript = capTranscript(transcript);
+
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-  const requestedVoiceId =
-    typeof rawBody.voiceId === "string" ? rawBody.voiceId.trim() : "";
+  // The voice is server-owned: a client-supplied voiceId is accepted for
+  // backwards compatibility but ignored, so callers cannot pick private voices.
   const voiceId =
-    requestedVoiceId ||
-    process.env.ELEVENLABS_VOICE_ID?.trim() ||
-    DEFAULT_ELEVENLABS_VOICE_ID;
+    process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_ELEVENLABS_VOICE_ID;
 
   let audioBase64: string | null = null;
   let fallbackUsed = true;

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as postBotVoice } from "@/app/api/bot-voice/route";
+import { botVoiceRateLimiter } from "@/lib/botVoiceGuards";
 import {
   GET as getRooms,
   PATCH as patchRooms,
@@ -112,6 +113,7 @@ describe("Katan API Routes & Supabase Realtime", () => {
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     resetMemoryRoomStore();
+    botVoiceRateLimiter.reset();
   });
 
   afterEach(() => {
@@ -178,8 +180,9 @@ describe("Katan API Routes & Supabase Realtime", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+      // S2: the client-supplied voiceId is ignored; only the server voice is used.
       expect(String(calledUrl)).toBe(
-        "https://api.elevenlabs.io/v1/text-to-speech/custom-voice-123",
+        "https://api.elevenlabs.io/v1/text-to-speech/pNInz6obpgDQGcFmaJgB",
       );
       expect(calledInit?.method).toBe("POST");
       expect(
@@ -370,6 +373,76 @@ describe("Katan API Routes & Supabase Realtime", () => {
       expect(body.botAction).toBeNull();
       expect(body.transcript.trim().length).toBeGreaterThan(0);
       expect(body.transcript.toLowerCase()).toContain("victoria");
+    });
+
+    it("sanitizes client-controlled player names before they reach the spoken transcript (S2)", async () => {
+      const base = createPlayingGameState(42);
+      const hostileName = `<b>${"Z".repeat(600)}`;
+      const finishedState: GameState = {
+        ...base,
+        phase: "finished",
+        winnerId: "human1",
+        players: base.players.map((p) =>
+          p.id === "human1"
+            ? { ...p, name: hostileName, victoryPoints: 5, totalVictoryPoints: 5 }
+            : p,
+        ),
+      };
+
+      const res = await postBotVoice(
+        makeJsonNextRequest("/api/bot-voice", "POST", {
+          gameState: finishedState,
+          eventType: "victory",
+          botPlayerId: "bot1",
+        }),
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as BotVoiceResponse;
+      expect(body.transcript).not.toContain("<");
+      expect(body.transcript).toContain(`b${"Z".repeat(23)} `);
+      expect(body.transcript).not.toContain("Z".repeat(24));
+      expect(body.transcript.length).toBeLessThanOrEqual(280);
+    });
+
+    it("rejects game states with more than 4 players (S2)", async () => {
+      const base = createPlayingGameState(42);
+      const crowded: GameState = {
+        ...base,
+        players: [...base.players, ...base.players, ...base.players].map(
+          (p, i) => ({ ...p, id: `p${i}` }),
+        ),
+      };
+      const res = await postBotVoice(
+        makeJsonNextRequest("/api/bot-voice", "POST", {
+          gameState: crowded,
+          eventType: "turn",
+          botPlayerId: "p1",
+        }),
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it("returns 429 with Retry-After after 20 requests per minute from one client (S2)", async () => {
+      const state = createPlayingGameState(42);
+      const send = () =>
+        postBotVoice(
+          new NextRequest("http://localhost/api/bot-voice", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-forwarded-for": "203.0.113.7",
+            },
+            body: JSON.stringify({ gameState: state, eventType: "victory" }),
+          }),
+        );
+      for (let i = 0; i < 20; i++) {
+        expect((await send()).status).toBe(200);
+      }
+      const limited = await send();
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+      const limitedBody = (await limited.json()) as { error?: string };
+      expect(typeof limitedBody.error).toBe("string");
     });
 
     it("returns 400 with { error } for malformed JSON, missing gameState, or invalid eventType", async () => {
