@@ -513,10 +513,28 @@ export function subscribeRoomState(
     } as never,
     (payload: { new: RoomInfo }) => {
       const room = payload.new;
-      if (room?.state_json) handlers.onState?.(room.state_json);
       if (room?.status) handlers.onStatus?.(room.status);
+      if (room?.state_json) {
+        handlers.onState?.(room.state_json);
+      } else {
+        // anon cannot select state_json, so the change carries metadata only.
+        refreshStateFromApi();
+      }
     }
   );
+
+  // Broadcast `state_sync` is the primary path; this is a throttled fallback.
+  let lastStateFetch = 0;
+  function refreshStateFromApi() {
+    const now = Date.now();
+    if (!handlers.onState || now - lastStateFetch < 2_000) return;
+    lastStateFetch = now;
+    void fetchRoom(normalized)
+      .then((data) => {
+        if (data?.room?.state_json) handlers.onState?.(data.room.state_json);
+      })
+      .catch(() => {});
+  }
 
   dbChannel.on(
     "postgres_changes" as never,

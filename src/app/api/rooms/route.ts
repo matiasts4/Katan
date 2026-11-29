@@ -50,6 +50,23 @@ function isPlainObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const MAX_BODY_BYTES = 512 * 1024;
+const MAX_EVENT_PAYLOAD_BYTES = 16 * 1024;
+const MAX_SHORT_STRING = 64;
+/** Wallets and labels that are stored and echoed back; base58 keys are ≤ 44. */
+const SHORT_STRING_FIELDS = [
+  "hostWallet",
+  "playerWallet",
+  "actorWallet",
+  "winnerWallet",
+  "eventType",
+  "matchPda",
+] as const;
+
+function jsonByteLength(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value ?? null), "utf8");
+}
+
 function isGameMode(value: unknown): value is GameMode {
   return value === "quick" || value === "classic";
 }
@@ -118,11 +135,31 @@ function readOptionalStateJson(
 async function parseJsonObjectBody(
   request: NextRequest,
 ): Promise<{ ok: true; body: JsonObject } | { ok: false; response: NextResponse }> {
+  const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      response: jsonError("Request body exceeds the 512 KB limit.", 413),
+    };
+  }
+
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(text);
   } catch {
     return { ok: false, response: jsonError("Invalid JSON body.", 400) };
+  }
+
+  const tooLong = SHORT_STRING_FIELDS.find(
+    (field) =>
+      typeof (raw as JsonObject | null)?.[field] === "string" &&
+      ((raw as JsonObject)[field] as string).length > MAX_SHORT_STRING,
+  );
+  if (tooLong) {
+    return {
+      ok: false,
+      response: jsonError(`${tooLong} must be at most ${MAX_SHORT_STRING} characters.`, 400),
+    };
   }
 
   if (!isPlainObject(raw)) {
@@ -421,6 +458,13 @@ async function handleSyncOperation(
       "sync cannot finish a room; use the finish operation.",
       400,
     );
+  }
+
+  if (
+    jsonByteLength(body.payload) > MAX_EVENT_PAYLOAD_BYTES ||
+    jsonByteLength(body.action) > MAX_EVENT_PAYLOAD_BYTES
+  ) {
+    return jsonError("payload and action must be at most 16 KB each.", 400);
   }
 
   const actorWallet = readNonEmptyString(body.actorWallet);

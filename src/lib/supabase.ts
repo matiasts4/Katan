@@ -277,11 +277,25 @@ export function getSupabaseClient(): SupabaseClient | null {
   return client;
 }
 
+let missingServiceKeyWarned = false;
+
+/** Test hook: lets the missing-service-key warning fire again. */
+export function resetSupabaseConfigWarning(): void {
+  missingServiceKeyWarned = false;
+}
+
 export function getSupabaseAdminClient(): SupabaseClient | null {
   const url = getEnvTrimmed(process.env.NEXT_PUBLIC_SUPABASE_URL);
   // Server writes require the service role key. Never fall back to the public
   // anon key: with RLS enabled it cannot write, and it must never need to.
   const key = getEnvTrimmed(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (url && !key && !missingServiceKeyWarned) {
+    missingServiceKeyWarned = true;
+    console.warn(
+      "[katan] NEXT_PUBLIC_SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is not: " +
+        "/api/rooms will use a per-instance in-memory store and nothing is persisted.",
+    );
+  }
   if (!url || !key) {
     return null;
   }

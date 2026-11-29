@@ -90,6 +90,15 @@ drop policy if exists "katan_rooms_read" on public.rooms;
 create policy "katan_rooms_read" on public.rooms
   for select to anon, authenticated using (true);
 
+-- Column-level read: anon can see room metadata but not state_json (hands and
+-- hidden development cards). Realtime Postgres Changes only includes the
+-- columns the subscriber may select; clients fetch state via /api/rooms.
+-- Per-recipient filtering is still pending: /api/rooms?code= and Broadcast
+-- deliver the full state to anyone with the room code.
+revoke select on public.rooms from anon, authenticated;
+grant select (code, match_pda, host_wallet, mode, max_players, stake_lamports, status, created_at, updated_at)
+  on public.rooms to anon, authenticated;
+
 drop policy if exists "katan_match_events_read" on public.match_events;
 create policy "katan_match_events_read" on public.match_events
   for select to anon, authenticated using (true);

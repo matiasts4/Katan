@@ -1238,6 +1238,53 @@ describe("Katan API Routes & Supabase Realtime", () => {
       expect(body.error).not.toContain("db.internal");
     });
 
+    it("rejects request bodies over 512 KB and oversized sync fields (S8)", async () => {
+      const big = await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+          padding: "x".repeat(600 * 1024),
+        }),
+      );
+      expect(big.status).toBe(413);
+
+      await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code: "CAPS01",
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+        }),
+      );
+      const sync = (body: Record<string, unknown>) =>
+        patchRooms(
+          makeJsonNextRequest("/api/rooms", "PATCH", {
+            code: "CAPS01",
+            operation: "sync",
+            actorWallet: "Host",
+            ...body,
+          }),
+        );
+      expect((await sync({ eventType: "X", payload: { blob: "y".repeat(20 * 1024) } })).status).toBe(400);
+      expect((await sync({ action: { blob: "y".repeat(20 * 1024) } })).status).toBe(400);
+      expect((await sync({ eventType: "E".repeat(65) })).status).toBe(400);
+      expect((await sync({ actorWallet: "W".repeat(65), eventType: "X" })).status).toBe(400);
+      expect((await sync({ eventType: "GAME_ACTION", action: { type: "ROLL_DICE" } })).status).toBe(200);
+
+      const longHost = await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          hostWallet: "H".repeat(65),
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+        }),
+      );
+      expect(longHost.status).toBe(400);
+    });
+
     it("rejects stateJson larger than 256 KB with 413", async () => {
       const res = await postRooms(
         makeJsonNextRequest("/api/rooms", "POST", {
