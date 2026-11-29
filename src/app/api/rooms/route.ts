@@ -71,11 +71,13 @@ function readOptionalNullableString(
   };
 }
 
+const MAX_STATE_JSON_BYTES = 256 * 1024;
+
 function readOptionalStateJson(
   value: unknown,
 ):
   | { ok: true; provided: boolean; value: GameState | null }
-  | { ok: false; error: string } {
+  | { ok: false; error: string; status: number } {
   if (value === undefined) {
     return { ok: true, provided: false, value: null };
   }
@@ -83,7 +85,14 @@ function readOptionalStateJson(
     return { ok: true, provided: true, value: null };
   }
   if (!isPlainObject(value)) {
-    return { ok: false, error: "stateJson must be an object or null." };
+    return { ok: false, error: "stateJson must be an object or null.", status: 400 };
+  }
+  if (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_STATE_JSON_BYTES) {
+    return {
+      ok: false,
+      error: "stateJson exceeds the 256 KB limit.",
+      status: 413,
+    };
   }
   return {
     ok: true,
@@ -116,8 +125,16 @@ function handleRouteError(error: unknown, fallbackMessage: string): NextResponse
   if (error instanceof RoomConflictError) {
     return jsonError(error.message, 409);
   }
-  const message = error instanceof Error ? error.message : fallbackMessage;
-  return jsonError(message, 500);
+  // Internal messages (PostgREST, RPC) stay in server logs, never in responses.
+  console.error(`[api/rooms] ${fallbackMessage}`, error);
+  return jsonError(fallbackMessage, 500);
+}
+
+/** Room listings never expose game state (hands and hidden cards). */
+function toRoomSummary(room: RoomRecord): Omit<RoomRecord, "state_json"> {
+  const { state_json: _omitted, ...summary } = room;
+  void _omitted;
+  return summary;
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -164,11 +181,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         );
       }
       const rooms = await listRooms(rawStatus);
-      return NextResponse.json({ rooms }, { status: 200 });
+      return NextResponse.json(
+        { rooms: rooms.map(toRoomSummary) },
+        { status: 200 },
+      );
     }
 
     const rooms = await listRooms();
-    return NextResponse.json({ rooms }, { status: 200 });
+    return NextResponse.json(
+      { rooms: rooms.map(toRoomSummary) },
+      { status: 200 },
+    );
   } catch (error) {
     return handleRouteError(error, "Failed to load rooms.");
   }
@@ -222,7 +245,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   let requestedCode: string | undefined;
@@ -309,7 +332,7 @@ async function handleJoinOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   if (body.activate !== undefined && typeof body.activate !== "boolean") {
@@ -363,7 +386,7 @@ async function handleSyncOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   if (body.status !== undefined && !isRoomStatus(body.status)) {
@@ -454,7 +477,7 @@ async function handleFinishOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   // The client-supplied winnerWallet, participantWallets and potLamports are
@@ -558,7 +581,7 @@ async function handleCancelOperation(
 
   const stateResult = readOptionalStateJson(body.stateJson);
   if (!stateResult.ok) {
-    return jsonError(stateResult.error, 400);
+    return jsonError(stateResult.error, stateResult.status);
   }
 
   const actorWallet = readNonEmptyString(body.actorWallet) ?? room.host_wallet;

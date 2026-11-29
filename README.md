@@ -8,7 +8,7 @@
 
 # Katan
 
-**A 3D hexagonal resource-strategy game on Solana Devnet where resource cards live as fixed-supply SPL tokens inside players' Phantom wallets, match stakes settle trustlessly through a Rust/Anchor escrow backed by a cryptographic SHA-256 board hash, an ElevenLabs AI rival negotiates trades in voice, and 2–4 players sync live over Supabase Realtime.**
+**A 3D hexagonal resource-strategy game on Solana Devnet where resource cards live as fixed-supply SPL tokens inside players' Phantom wallets, match stakes are held in a Rust/Anchor escrow and settled on-chain with a SHA-256 board hash, an ElevenLabs AI rival negotiates trades in voice, and 2–4 players sync live over Supabase Realtime.**
 
 ---
 
@@ -64,7 +64,7 @@ flowchart LR
 
 Traditional online board games keep prize pools in an operator's centralized database, track resource cards as mutable JSON counters, and require trusting the host at payout time. **Katan uses Solana where a database cannot replace it:**
 
-1. **Trustless Match Escrow & Verifiable Settlement (`contratos/programs/katan/src/lib.rs`):**
+1. **On-Chain Match Escrow & Recorded Settlement (`contratos/programs/katan/src/lib.rs`):**
    - Players deposit Devnet SOL directly into a deterministic `MatchEscrow` PDA (`["match", host, match_id_le]`, `285` bytes).
    - Player-to-player resource trades can be sealed immutably on-chain as `TradeOffer` PDAs (`["trade", match, trade_count_le]`, `126` bytes).
    - On victory, `finish_match` stamps the deterministic SHA-256 `final_board_hash` onto the PDA and transfers `pot_lamports` atomically to the winner while preserving rent-exempt lamports.
@@ -72,6 +72,17 @@ Traditional online board games keep prize pools in an operator's centralized dat
    - Each of the 5 resources is a real SPL Token mint owned by the `Partida` PDA (`["partida"]`), minted strictly at `19` cards per resource into deterministic Bank Vault PDAs (`["boveda", recurso]`).
    - Calling `registrar_jugador` initializes all 5 Associated Token Accounts (ATAs) in the player's own Phantom wallet. Building structures (`construir`) and executing `4:1` bank trades (`comerciar_banco`) return tokens straight back to the bank vault for redistribution — zero off-chain token minting or inflation.
 3. **Hybrid Playability:** Fast hex rules (dice, setup snake draft, robber, coastal ports, dev cards, longest road / largest army) execute responsively in pure TypeScript (`src/game/`) so turns stay instant while Solana anchors custody, resource ownership, and settlement.
+
+---
+
+### Trust Model (What Is and Is Not Trustless Today)
+
+Be precise about who you trust when you stake Devnet SOL:
+
+- **Custody is on-chain:** stakes sit in the `MatchEscrow` PDA, never in an operator wallet, and only the `katan` program can move them.
+- **The result is host-settled:** `finish_match` is signed by the host, who names the winner. The program checks that the winner joined the match, but it does not re-run the game, so other players trust the host's settlement. Game turns run in the host's browser.
+- **The ranking is verified:** `/api/rooms` reads each finished `MatchEscrow` from Devnet and ranks only the winner the program actually paid, in matches with two or more wallets. Local demo and solo-vs-bot matches never rank.
+- **Known limits:** an escrow that never fills or whose host disappears cannot be refunded yet, and realtime messages are not signed. See [`docs/AUDITORIA_SEGURIDAD.md`](docs/AUDITORIA_SEGURIDAD.md) for the full audit and the planned program changes (multi-party confirmation, timeouts, refunds).
 
 ---
 
@@ -136,6 +147,8 @@ SUPABASE_SERVICE_ROLE_KEY=
 ```
 
 > Never put a Supabase `sb_secret_...` / `service_role` key in `NEXT_PUBLIC_SUPABASE_ANON_KEY`; browsers only receive the public `anon` / `sb_publishable_...` key while `/api/rooms` uses `SUPABASE_SERVICE_ROLE_KEY` server-side.
+>
+> `/api/rooms` persists to Supabase **only** with `SUPABASE_SERVICE_ROLE_KEY`; without it, rooms live in an in-memory store per server instance. Run `supabase/schema.sql` again after pulling: it enables Row Level Security so the public anon key can only read.
 
 Start the development server:
 

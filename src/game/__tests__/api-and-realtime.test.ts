@@ -1039,6 +1039,73 @@ describe("Katan API Routes & Supabase Realtime", () => {
     });
   });
 
+  describe("/api/rooms hardening (S5)", () => {
+    it("returns a generic 500 message without internal error details", async () => {
+      await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code: "ERR001",
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+          matchPda: "PdaErr",
+        }),
+      );
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      loadMatchEscrowMock.mockRejectedValueOnce(
+        new Error("postgres password=hunter2 at db.internal:5432"),
+      );
+
+      const res = await patchRooms(
+        makeJsonNextRequest("/api/rooms", "PATCH", {
+          code: "ERR001",
+          operation: "finish",
+          winnerWallet: "Host",
+        }),
+      );
+      expect(res.status).toBe(500);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).not.toContain("hunter2");
+      expect(body.error).not.toContain("db.internal");
+    });
+
+    it("rejects stateJson larger than 256 KB with 413", async () => {
+      const res = await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code: "BIG001",
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+          stateJson: { blob: "x".repeat(300 * 1024) },
+        }),
+      );
+      expect(res.status).toBe(413);
+    });
+
+    it("omits state_json from room listings but keeps it for single-room reads", async () => {
+      await postRooms(
+        makeJsonNextRequest("/api/rooms", "POST", {
+          code: "LIST01",
+          hostWallet: "Host",
+          mode: "quick",
+          maxPlayers: 2,
+          stakeLamports: 1,
+          stateJson: createPlayingGameState(42),
+        }),
+      );
+
+      const listRes = await getRooms(makeGetNextRequest("/api/rooms"));
+      const list = (await listRes.json()) as { rooms: Array<Record<string, unknown>> };
+      expect(list.rooms).toHaveLength(1);
+      expect("state_json" in list.rooms[0]).toBe(false);
+
+      const oneRes = await getRooms(makeGetNextRequest("/api/rooms?code=LIST01"));
+      const one = (await oneRes.json()) as { room: { state_json: GameState | null } };
+      expect(one.room.state_json?.seed).toBe(42);
+    });
+  });
+
   describe("Supabase Realtime channel (subscribeToRoom & getRoomChannelName)", () => {
     it("formats canonical room channel name via getRoomChannelName", () => {
       expect(getRoomChannelName("abc123")).toBe("room:ABC123");

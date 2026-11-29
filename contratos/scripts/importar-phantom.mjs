@@ -11,6 +11,7 @@
  * máquina. Se hace backup del id.json anterior si existía.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import bs58 from "bs58";
 
@@ -19,7 +20,8 @@ function preguntaOculta(pregunta) {
     process.stdout.write(pregunta);
     process.stdout.write("\n> ");
     let input = "";
-    const eraRaw = process.stdin.isTTY && process.stdin.isRaw;
+    // Raw mode disables terminal echo so the private key is never displayed.
+    const eraRaw = Boolean(process.stdin.isTTY);
     if (eraRaw) process.stdin.setRawMode(true);
     process.stdin.resume();
     const alDato = (ch) => {
@@ -69,7 +71,7 @@ if (bytes.length !== 64) {
 
 const pubkey = bs58.encode(bytes.slice(32)); // los últimos 32 bytes son la pubkey
 
-const destino = path.join(process.env.HOME, ".config", "solana", "id.json");
+const destino = path.join(os.homedir(), ".config", "solana", "id.json");
 fs.mkdirSync(path.dirname(destino), { recursive: true });
 if (fs.existsSync(destino)) {
   fs.copyFileSync(destino, `${destino}.bak-${Date.now()}`);
