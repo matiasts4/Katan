@@ -60,13 +60,17 @@ import {
 } from "@/game/types";
 import { CharacterProfile, PRESET_CHARACTERS } from "@/lib/avatars";
 import {
+  arePlayerAtasInitialized,
   buildOnChain,
+  BUILDING_COSTS,
   ensureRegisteredOnChain,
   fetchCatanPartida,
+  hasEnoughOnChainBalance,
   readOnChainHand,
-  repartirOnChain,
+  repartirBatchOnChain,
   tradeWithBank,
   translateCatanError,
+  type RepartirTransfer,
 } from "@/lib/catan";
 import {
   broadcastGameAction,
@@ -128,8 +132,13 @@ export default function HomePage() {
   const { connection } = useConnection();
   const [onChainHand, setOnChainHand] = useState<ResourceHand | null>(null);
   const [onChainMsg, setOnChainMsg] = useState<string | null>(null);
+  const [autoSignOnChain, setAutoSignOnChain] = useState(false);
+  const [needsOnChainRegister, setNeedsOnChainRegister] = useState(false);
+  const [isRegisteringOnChain, setIsRegisteringOnChain] = useState(false);
+  const autoSignOnChainRef = useRef(autoSignOnChain);
   const catanAuthorityRef = useRef<string | null>(null);
-  const registeredWalletRef = useRef<string | null>(null);
+  const registrationAttemptedRef = useRef<string | null>(null);
+  const diceSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncingRef = useRef(false);
   // --- FASE 3: multijugador (host-autoritario) ---
   const roomSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -280,32 +289,56 @@ export default function HomePage() {
       action.type === "BUY_DEV_CARD";
     const isBank4to1 =
       action.type === "BANK_TRADE" && action.giveAmount === 4;
-    if ((isBuild || isBank4to1) && gameStateRef.current?.phase === "playing") {
+    if (
+      autoSignOnChainRef.current &&
+      (isBuild || isBank4to1) &&
+      gameStateRef.current?.phase === "playing"
+    ) {
       try {
-        if (action.type === "BANK_TRADE") {
-          await tradeWithBank(
-            connection,
-            wallet,
-            action.giveResource,
-            action.receiveResource
-          );
-          setOnChainMsg("Comercio 4:1 ejecutado con tokens SPL on-chain ✅");
+        const atasReady = await arePlayerAtasInitialized(
+          connection,
+          wallet.publicKey
+        );
+        if (!atasReady) {
+          setNeedsOnChainRegister(true);
+          setOnChainMsg("Activa tus cartas SPL para sincronizar esta jugada.");
         } else {
-          const edificio =
-            action.type === "BUILD_ROAD"
-              ? "road"
-              : action.type === "BUILD_SETTLEMENT"
-              ? "settlement"
-              : action.type === "BUILD_CITY"
-              ? "city"
-              : "dev_card";
-          await buildOnChain(connection, wallet, edificio);
-          setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+          const chainHand = await readOnChainHand(connection, wallet.publicKey);
+          setOnChainHand(chainHand);
+          if (action.type === "BANK_TRADE") {
+            if (chainHand[action.giveResource] >= 4) {
+              await tradeWithBank(
+                connection,
+                wallet,
+                action.giveResource,
+                action.receiveResource
+              );
+              setOnChainMsg("Comercio 4:1 ejecutado con tokens SPL on-chain ✅");
+              await refreshOnChainHand();
+            } else {
+              setOnChainMsg("Sin saldo SPL suficiente para comercio 4:1.");
+            }
+          } else {
+            const edificio =
+              action.type === "BUILD_ROAD"
+                ? "road"
+                : action.type === "BUILD_SETTLEMENT"
+                ? "settlement"
+                : action.type === "BUILD_CITY"
+                ? "city"
+                : "dev_card";
+            if (hasEnoughOnChainBalance(chainHand, BUILDING_COSTS[edificio])) {
+              await buildOnChain(connection, wallet, edificio);
+              setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+              await refreshOnChainHand();
+            } else {
+              setOnChainMsg("Sin saldo SPL suficiente en wallet para esta obra.");
+            }
+          }
         }
       } catch (err) {
         setOnChainMsg(translateCatanError(err));
       }
-      void refreshOnChainHand();
     }
     try {
       await broadcastGameAction(matchMeta.roomCode, {
@@ -336,6 +369,21 @@ export default function HomePage() {
   // Sincronización con el contrato de recursos (catan_game, devnet)
   // -------------------------------------------------------------------------
 
+  const hasActiveMatch = Boolean(gameState);
+  const walletKey = wallet.publicKey?.toBase58() ?? null;
+
+  useEffect(() => {
+    autoSignOnChainRef.current = autoSignOnChain;
+  }, [autoSignOnChain]);
+
+  useEffect(() => {
+    return () => {
+      if (diceSyncTimerRef.current) {
+        clearTimeout(diceSyncTimerRef.current);
+      }
+    };
+  }, []);
+
   const refreshOnChainHand = useCallback(async () => {
     if (!wallet.publicKey) return;
     try {
@@ -345,44 +393,105 @@ export default function HomePage() {
     }
   }, [connection, wallet.publicKey]);
 
-  /** Registra al jugador humano on-chain al iniciar la partida (una vez por wallet). */
+  async function handleManualRegisterOnChain() {
+    if (!wallet.publicKey || isRegisteringOnChain) return;
+    setIsRegisteringOnChain(true);
+    try {
+      const info = await fetchCatanPartida(connection);
+      catanAuthorityRef.current = info?.authority ?? null;
+      if (!info) {
+        setOnChainMsg("Sin partida on-chain de recursos en devnet.");
+        return;
+      }
+      await ensureRegisteredOnChain(connection, wallet);
+      setNeedsOnChainRegister(false);
+      await refreshOnChainHand();
+      setOnChainMsg("Tus cartas SPL están listas en tu wallet ✅");
+    } catch (err) {
+      setNeedsOnChainRegister(true);
+      setOnChainMsg(translateCatanError(err));
+    } finally {
+      setIsRegisteringOnChain(false);
+    }
+  }
+
+  /**
+   * Lee las cartas SPL de la wallet al iniciar partida.
+   * Nunca reintenta firmar en bucle ante cada cambio de `gameState`: si falla o
+   * auto-firma está desactivada, el jugador puede registrarlas manualmente cuando quiera.
+   */
   useEffect(() => {
-    const walletKey = wallet.publicKey?.toBase58();
-    if (!gameState || !walletKey || registeredWalletRef.current === walletKey) {
+    if (!hasActiveMatch || !wallet.publicKey || !walletKey) {
       return;
     }
-    registeredWalletRef.current = walletKey;
+    let cancelled = false;
     void (async () => {
       try {
         const info = await fetchCatanPartida(connection);
+        if (cancelled) return;
         catanAuthorityRef.current = info?.authority ?? null;
         if (!info) {
-          registeredWalletRef.current = null;
           setOnChainMsg("Sin partida on-chain de recursos en devnet.");
           return;
         }
+        const atasReady = await arePlayerAtasInitialized(
+          connection,
+          wallet.publicKey!
+        );
+        if (cancelled) return;
+        await refreshOnChainHand();
+        if (atasReady) {
+          setNeedsOnChainRegister(false);
+          setOnChainMsg(
+            autoSignOnChain
+              ? "Tus cartas SPL están listas en tu wallet ✅"
+              : "Saldo SPL leído (auto-firma OFF)"
+          );
+          return;
+        }
+        setNeedsOnChainRegister(true);
+        if (!autoSignOnChain) {
+          setOnChainMsg("Demo local fluido (auto-firma OFF)");
+          return;
+        }
+        if (registrationAttemptedRef.current === walletKey) {
+          return;
+        }
+        registrationAttemptedRef.current = walletKey;
         await ensureRegisteredOnChain(connection, wallet);
+        if (cancelled) return;
+        setNeedsOnChainRegister(false);
         await refreshOnChainHand();
         setOnChainMsg("Tus cartas de Catán son tokens en tu wallet ✅");
       } catch (err) {
-        registeredWalletRef.current = null;
+        if (cancelled) return;
+        setNeedsOnChainRegister(true);
         setOnChainMsg(translateCatanError(err));
       }
     })();
-  }, [gameState, wallet, connection, refreshOnChainHand]);
+    return () => {
+      cancelled = true;
+    };
+  }, [hasActiveMatch, walletKey, autoSignOnChain, wallet, connection, refreshOnChainHand]);
 
   /**
-   * Tras cada acción del juego:
-   *  - Producción (dado, año de abundancia): la banca reparte tokens reales
-   *    a las wallets de los jugadores (firma la AUTORIDAD de la partida).
-   *  - Construcciones del humano: paga los tokens a la banca desde Phantom.
+   * Ejecuta la sincronización SPL real cuando Auto-firma está activa:
+   *  - Producción: empaqueta todas las entregas en 1 sola transacción (`repartirBatchOnChain`).
+   *  - Construcciones / 4:1: valida antes que la wallet tenga tokens SPL suficientes.
    */
-  async function syncOnChainAfterAction(
+  async function runSyncOnChainAfterAction(
     prev: GameState,
     next: GameState,
     action: Parameters<typeof applyAction>[1]
   ) {
-    if (!wallet.publicKey || syncingRef.current) return;
+    if (
+      !gameStateRef.current ||
+      !wallet.publicKey ||
+      !autoSignOnChainRef.current ||
+      syncingRef.current
+    ) {
+      return;
+    }
     syncingRef.current = true;
     try {
       if (!catanAuthorityRef.current) {
@@ -408,27 +517,33 @@ export default function HomePage() {
           Boolean(x)
         );
 
-      // 2) Producción → repartir (solo la autoridad del juego firma).
+      // 2) Producción → 1 sola transacción agrupada (solo si firma la autoridad).
       if (deltas.length > 0 && isAuthority) {
+        const transfers: RepartirTransfer[] = [];
         for (const d of deltas) {
-          for (const [resource, amount] of d.diff) {
-            try {
-              await repartirOnChain(
-                connection,
-                wallet,
-                new PublicKey(d.wallet),
-                resource,
-                amount
-              );
-            } catch {
-              // nunca bloquear el juego por la capa on-chain
+          try {
+            const jugador = new PublicKey(d.wallet);
+            for (const [resource, amount] of d.diff) {
+              transfers.push({ jugador, resource, amount });
             }
+          } catch {
+            // Ignora jugadores sin publicKey válida (bots o aliases locales)
           }
         }
-        await refreshOnChainHand();
+        if (transfers.length > 0) {
+          try {
+            const sig = await repartirBatchOnChain(connection, wallet, transfers);
+            if (sig) {
+              setOnChainMsg("Producción repartida en 1 firma on-chain ✅");
+              await refreshOnChainHand();
+            }
+          } catch (err) {
+            setOnChainMsg(translateCatanError(err));
+          }
+        }
       }
 
-      // 3) Construcción del humano → pagar tokens a la banca.
+      // 3) Construcción del humano → pre-valida ATAs y saldo SPL antes de abrir Phantom.
       const isHumanBuild =
         (action.type === "BUILD_SETTLEMENT" ||
           action.type === "BUILD_CITY" ||
@@ -437,31 +552,47 @@ export default function HomePage() {
         action.playerId === humanPlayer?.id &&
         next.phase === "playing";
       if (isHumanBuild) {
-        // solo si el motor realmente cobró cartas (setup y caminos gratis no)
         const before = prev.players.find((p) => p.id === humanPlayer!.id);
         const after = next.players.find((p) => p.id === humanPlayer!.id);
-        const paid = before && after &&
+        const paid =
+          before &&
+          after &&
           totalResources(after.resources) < totalResources(before.resources);
         if (paid) {
           try {
-            const edificio =
-              action.type === "BUILD_ROAD"
-                ? "road"
-                : action.type === "BUILD_SETTLEMENT"
-                ? "settlement"
-                : action.type === "BUILD_CITY"
-                ? "city"
-                : "dev_card";
-            await buildOnChain(connection, wallet, edificio);
-            setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+            const atasReady = await arePlayerAtasInitialized(
+              connection,
+              wallet.publicKey
+            );
+            if (!atasReady) {
+              setNeedsOnChainRegister(true);
+              setOnChainMsg("Activa tus cartas SPL para pagar obras on-chain.");
+            } else {
+              const chainHand = await readOnChainHand(connection, wallet.publicKey);
+              setOnChainHand(chainHand);
+              const edificio =
+                action.type === "BUILD_ROAD"
+                  ? "road"
+                  : action.type === "BUILD_SETTLEMENT"
+                  ? "settlement"
+                  : action.type === "BUILD_CITY"
+                  ? "city"
+                  : "dev_card";
+              if (hasEnoughOnChainBalance(chainHand, BUILDING_COSTS[edificio])) {
+                await buildOnChain(connection, wallet, edificio);
+                setOnChainMsg("Construcción pagada con tokens on-chain ✅");
+                await refreshOnChainHand();
+              } else {
+                setOnChainMsg("Sin saldo SPL suficiente en wallet para esta obra.");
+              }
+            }
           } catch (err) {
             setOnChainMsg(translateCatanError(err));
           }
-          await refreshOnChainHand();
         }
       }
 
-      // 4) Comercio 4:1 con la banca → intercambiar tokens SPL on-chain.
+      // 4) Comercio 4:1 con la banca → pre-valida saldo SPL antes de abrir Phantom.
       if (
         action.type === "BANK_TRADE" &&
         action.giveAmount === 4 &&
@@ -469,21 +600,59 @@ export default function HomePage() {
         next.phase === "playing"
       ) {
         try {
-          await tradeWithBank(
+          const atasReady = await arePlayerAtasInitialized(
             connection,
-            wallet,
-            action.giveResource,
-            action.receiveResource
+            wallet.publicKey
           );
-          setOnChainMsg("Comercio 4:1 ejecutado con tokens SPL on-chain ✅");
+          if (!atasReady) {
+            setNeedsOnChainRegister(true);
+            setOnChainMsg("Activa tus cartas SPL para comerciar on-chain.");
+          } else {
+            const chainHand = await readOnChainHand(connection, wallet.publicKey);
+            setOnChainHand(chainHand);
+            if (chainHand[action.giveResource] >= 4) {
+              await tradeWithBank(
+                connection,
+                wallet,
+                action.giveResource,
+                action.receiveResource
+              );
+              setOnChainMsg("Comercio 4:1 ejecutado con tokens SPL on-chain ✅");
+              await refreshOnChainHand();
+            } else {
+              setOnChainMsg("Sin saldo SPL suficiente para comercio 4:1.");
+            }
+          }
         } catch (err) {
           setOnChainMsg(translateCatanError(err));
         }
-        await refreshOnChainHand();
       }
     } finally {
       syncingRef.current = false;
     }
+  }
+
+  /**
+   * Tras cada acción: si fue `ROLL_DICE`, espera 1.25s para que terminen de caer
+   * los dados 3D antes de abrir cualquier firma Phantom.
+   */
+  function syncOnChainAfterAction(
+    prev: GameState,
+    next: GameState,
+    action: Parameters<typeof applyAction>[1]
+  ) {
+    if (!wallet.publicKey || !autoSignOnChainRef.current) return;
+    if (action.type === "ROLL_DICE") {
+      if (diceSyncTimerRef.current) {
+        clearTimeout(diceSyncTimerRef.current);
+      }
+      diceSyncTimerRef.current = setTimeout(() => {
+        diceSyncTimerRef.current = null;
+        void runSyncOnChainAfterAction(prev, next, action);
+      }, 1250);
+      return;
+    }
+    void runSyncOnChainAfterAction(prev, next, action);
   }
 
   // Execute Dev B AI turns smoothly whenever an AI player holds turn or discard obligation
@@ -555,7 +724,6 @@ export default function HomePage() {
   // -------------------------------------------------------------------------
   // FASE 3 — HOST: recibe jugadas del jugador remoto y detecta su ingreso
   // -------------------------------------------------------------------------
-  const hasActiveMatch = Boolean(gameState);
   useEffect(() => {
     const code = matchMeta?.roomCode;
     if (!code || matchMeta.isRemote || !hasActiveMatch) return;
@@ -716,6 +884,13 @@ export default function HomePage() {
   }) {
     botVoicePlayer.stop();
     lastSpokenBotTurnRef.current = null;
+    if (diceSyncTimerRef.current) {
+      clearTimeout(diceSyncTimerRef.current);
+      diceSyncTimerRef.current = null;
+    }
+    const shouldAutoSign = Boolean(params.matchPda);
+    setAutoSignOnChain(shouldAutoSign);
+    autoSignOnChainRef.current = shouldAutoSign;
     // FASE 3 — modo REMOTO: no creamos juego local; el estado llega por realtime.
     if (params.joinedRemote) {
       setMatchConfig({ mode: params.mode, players: params.players, avatars: params.avatars });
@@ -987,7 +1162,33 @@ export default function HomePage() {
                   )}
                   <button
                     type="button"
+                    data-testid="toggle-autosign-onchain"
+                    onClick={() => setAutoSignOnChain((v) => !v)}
+                    className={cn(
+                      "rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition",
+                      autoSignOnChain
+                        ? "border-[#2D6A4F] bg-[#D8F3DC] text-[#1B4332]"
+                        : "border-[#C8B294] bg-[#EFE3CC] text-[#6E5238]"
+                    )}
+                    title="Activa o desactiva las firmas automáticas en Phantom para cartas SPL"
+                  >
+                    Auto-firma: {autoSignOnChain ? "ON" : "OFF"}
+                  </button>
+                  {wallet.publicKey && needsOnChainRegister && (
+                    <button
+                      type="button"
+                      data-testid="register-spl-atas"
+                      disabled={isRegisteringOnChain}
+                      onClick={() => void handleManualRegisterOnChain()}
+                      className="rounded-md border border-[#921D1A] bg-[#FBE6E5] px-1.5 py-0.5 text-[10px] font-bold text-[#921D1A] hover:bg-[#F7D1CE] disabled:opacity-50"
+                    >
+                      {isRegisteringOnChain ? "Registrando..." : "Activar cartas SPL"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
                     className="underline decoration-dotted"
+                    title="Actualizar cartas SPL en wallet"
                     onClick={() => void refreshOnChainHand()}
                   >
                     ↻

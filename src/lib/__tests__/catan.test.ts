@@ -3,22 +3,20 @@ import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import BN from "bn.js";
 import { describe, expect, it, vi } from "vitest";
 import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
   ataFor,
   bovedaPda,
+  BUILDING_COSTS,
   ensureRegisteredOnChain,
   getCatanProgram,
+  hasEnoughOnChainBalance,
   mintPda,
   partidaPda,
+  repartirBatchOnChain,
+  TOKEN_PROGRAM_ID,
   type CatanWallet,
 } from "@/lib/catan";
-import type { Resource } from "@/game/types";
-
-const TOKEN_PROGRAM_ID = new PublicKey(
-  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-);
-const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey(
-  "ATokenGPvbdGVxr1b2hcPsqP5WVpTwrHaFrLquKoiDyy"
-);
+import { createEmptyHand, type Resource } from "@/game/types";
 
 function anchorDiscriminator(ixSnakeName: string): Uint8Array {
   return Uint8Array.from(
@@ -47,7 +45,7 @@ describe("Catan Game Anchor 0.29 Client & IDL", () => {
     const tx = await (
       program.methods as unknown as {
         registrarJugador(): {
-          accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ isSigner: boolean; isWritable: boolean }> }> }> };
+          accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ pubkey: PublicKey; isSigner: boolean; isWritable: boolean }> }> }> };
         };
       }
     )
@@ -75,6 +73,12 @@ describe("Catan Game Anchor 0.29 Client & IDL", () => {
     expect(Uint8Array.from(ix.data.subarray(0, 8))).toEqual(
       anchorDiscriminator("registrar_jugador")
     );
+    expect(ASSOCIATED_TOKEN_PROGRAM_ID.toBase58()).toBe(
+      "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+    );
+    expect(ix.keys[14].pubkey.toBase58()).toBe(
+      "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+    );
     expect(ix.keys).toHaveLength(15);
     expect(ix.keys.map((k) => [k.isSigner, k.isWritable])).toEqual([
       [false, false], // partida
@@ -100,7 +104,7 @@ describe("Catan Game Anchor 0.29 Client & IDL", () => {
     const tx = await (
       program.methods as unknown as {
         repartir(n: BN): {
-          accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ isSigner: boolean; isWritable: boolean }> }> }> };
+          accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ pubkey: PublicKey; isSigner: boolean; isWritable: boolean }> }> }> };
         };
       }
     )
@@ -145,7 +149,7 @@ describe("Catan Game Anchor 0.29 Client & IDL", () => {
       const tx = await (
         program.methods as unknown as {
           construir(e: Record<string, unknown>): {
-            accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ isSigner: boolean; isWritable: boolean }> }> }> };
+            accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ pubkey: PublicKey; isSigner: boolean; isWritable: boolean }> }> }> };
           };
         }
       )
@@ -208,7 +212,7 @@ describe("Catan Game Anchor 0.29 Client & IDL", () => {
     const tx = await (
       program.methods as unknown as {
         comerciarBanco(e: Record<string, unknown>, r: Record<string, unknown>): {
-          accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ isSigner: boolean; isWritable: boolean }> }> }> };
+          accounts(a: Record<string, PublicKey>): { transaction(): Promise<{ instructions: Array<{ data: Buffer; keys: Array<{ pubkey: PublicKey; isSigner: boolean; isWritable: boolean }> }> }> };
         };
       }
     )
@@ -282,5 +286,36 @@ describe("Catan Game Anchor 0.29 Client & IDL", () => {
     await expect(
       ensureRegisteredOnChain(uninitializedConn, walletWithMock)
     ).rejects.toThrow("RPC network error");
+  });
+
+  it("checks SPL token balance against building costs before opening Phantom", () => {
+    const partialHand = { ...createEmptyHand(), wood: 1, brick: 1, sheep: 1 };
+    expect(hasEnoughOnChainBalance(partialHand, BUILDING_COSTS.road)).toBe(true);
+    expect(hasEnoughOnChainBalance(partialHand, BUILDING_COSTS.settlement)).toBe(false);
+
+    const cityHand = { ...createEmptyHand(), wheat: 2, ore: 3 };
+    expect(hasEnoughOnChainBalance(cityHand, BUILDING_COSTS.city)).toBe(true);
+    expect(hasEnoughOnChainBalance(cityHand, { wheat: 4 })).toBe(false);
+  });
+
+  it("repartirBatchOnChain skips wallets without ATAs without opening Phantom", async () => {
+    const signTxMock = vi.fn(async <T>(tx: T) => tx);
+    const connWithoutAtas = {
+      getMultipleAccountsInfo: vi.fn(async () => [null, null]),
+    } as unknown as Connection;
+
+    const authorityWallet = {
+      publicKey: Keypair.generate().publicKey,
+      signTransaction: signTxMock,
+      signAllTransactions: vi.fn(async <T>(txs: T[]) => txs),
+    } as unknown as Parameters<typeof repartirBatchOnChain>[1];
+
+    const sig = await repartirBatchOnChain(connWithoutAtas, authorityWallet, [
+      { jugador, resource: "wood", amount: 1 },
+      { jugador, resource: "brick", amount: 0 },
+    ]);
+
+    expect(sig).toBeNull();
+    expect(signTxMock).not.toHaveBeenCalled();
   });
 });

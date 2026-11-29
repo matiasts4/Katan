@@ -11,7 +11,13 @@
  */
 import { AnchorProvider, Program } from "@coral-xyz/anchor";
 import { WalletContextState } from "@solana/wallet-adapter-react";
-import { Connection, PublicKey, SystemProgram } from "@solana/web3.js";
+import {
+  Connection,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  type TransactionInstruction,
+} from "@solana/web3.js";
 import { Buffer } from "buffer";
 import BN from "bn.js";
 import catanIdl from "@/idl/catan_game.json";
@@ -26,12 +32,30 @@ export const CATAN_PROGRAM_ID = new PublicKey(
     "7auM1HgjALeew8sG7bgq4Gs2jrJHCb8XXBPHaPxjzSnK"
 );
 
-const TOKEN_PROGRAM_ID = new PublicKey(
+export const TOKEN_PROGRAM_ID = new PublicKey(
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 );
-const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey(
-  "ATokenGPvbdGVxr1b2hcPsqP5WVpTwrHaFrLquKoiDyy"
+export const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey(
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
 );
+
+export const BUILDING_COSTS: Record<
+  "road" | "settlement" | "city" | "dev_card",
+  Partial<ResourceHand>
+> = {
+  road: { wood: 1, brick: 1 },
+  settlement: { wood: 1, brick: 1, sheep: 1, wheat: 1 },
+  city: { wheat: 2, ore: 3 },
+  dev_card: { sheep: 1, wheat: 1, ore: 1 },
+};
+
+/** Checks whether the wallet's real SPL token hand covers an on-chain action cost. */
+export function hasEnoughOnChainBalance(
+  hand: ResourceHand,
+  cost: Partial<ResourceHand>
+): boolean {
+  return ALL_RESOURCES.every((r) => (hand[r] ?? 0) >= (cost[r] ?? 0));
+}
 
 export const RESOURCE_TO_MINT_SEED: Record<Resource, string> = {
   wood: "madera",
@@ -247,6 +271,82 @@ export async function repartirOnChain(
       tokenProgram: TOKEN_PROGRAM_ID,
     })
     .rpc();
+}
+
+export interface RepartirTransfer {
+  jugador: PublicKey;
+  resource: Resource;
+  amount: number;
+}
+
+/**
+ * Bundles multiple resource distributions into a single Devnet transaction,
+ * automatically skipping players whose ATAs do not exist yet.
+ */
+export async function repartirBatchOnChain(
+  connection: Connection,
+  wallet: WalletContextState,
+  transfers: RepartirTransfer[]
+): Promise<string | null> {
+  const positiveTransfers = transfers.filter((t) => t.amount > 0);
+  if (positiveTransfers.length === 0) return null;
+
+  const uniqueAtaMap = new Map<string, PublicKey>();
+  for (const t of positiveTransfers) {
+    const ata = ataFor(t.jugador, t.resource);
+    uniqueAtaMap.set(ata.toBase58(), ata);
+  }
+  const uniqueAtas = Array.from(uniqueAtaMap.values());
+  const ataInfos = await connection.getMultipleAccountsInfo(uniqueAtas);
+  const existingAtas = new Set<string>();
+  uniqueAtas.forEach((ata, idx) => {
+    if (ataInfos[idx] !== null) {
+      existingAtas.add(ata.toBase58());
+    }
+  });
+
+  const validTransfers = positiveTransfers.filter((t) =>
+    existingAtas.has(ataFor(t.jugador, t.resource).toBase58())
+  );
+  if (validTransfers.length === 0) return null;
+
+  const anchorWallet = toCatanWallet(wallet);
+  const provider = new AnchorProvider(connection, anchorWallet, {
+    commitment: "confirmed",
+    preflightCommitment: "confirmed",
+  });
+  const program = new Program(
+    catanIdl as never,
+    CATAN_PROGRAM_ID,
+    provider
+  ) as unknown as {
+    methods: {
+      repartir(n: BN): {
+        accounts(a: Record<string, PublicKey>): {
+          instruction(): Promise<TransactionInstruction>;
+        };
+      };
+    };
+  };
+
+  const tx = new Transaction();
+  for (const t of validTransfers) {
+    const ix = await program.methods
+      .repartir(new BN(t.amount))
+      .accounts({
+        partida: partidaPda(),
+        autoridad: anchorWallet.publicKey,
+        jugador: t.jugador,
+        mint: mintPda(t.resource),
+        boveda: bovedaPda(t.resource),
+        jugadorAta: ataFor(t.jugador, t.resource),
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction();
+    tx.add(ix);
+  }
+
+  return provider.sendAndConfirm(tx);
 }
 
 /** El jugador construye pagando tokens a la banca. */
